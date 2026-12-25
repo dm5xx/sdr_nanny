@@ -1,0 +1,173 @@
+# Übergabe SDR-Nanny (Stand 25.12.2026, Version 2.1)
+
+## 1. Worum es geht
+
+AetherSDR (Windows, unverändert) soll die einzige Bedienoberfläche für alle Geräte sein: SSB, CW und Digimodes. SDR-Nanny gibt sich dafür als **ein** FlexRadio aus und übersetzt zu den Geräten dahinter.
+
+Vorgaben des Nutzers:
+
+- **Ein Programm, eine Konfiguration, ein Radio in AetherSDR.** Zwei Radios oder zwei Startdateien waren ausdrücklich falsch.
+- AetherSDR wird nicht verändert und nicht geforkt; der Nutzer will dessen Neuerungen einfach übernehmen können.
+- Nur Windows. Der Debian/Raspberry-Teil wurde auf Wunsch entfernt.
+- Der SunSDR soll ohne ExpertSDR laufen.
+- Nicht alle Geräte sind gleichzeitig an; was aus ist, fehlt einfach in der Auswahl.
+- Alles bis 6 m.
+- Beim Senden sind alle Empfangsantennen abgeschaltet (vom Nutzer bestätigt).
+
+Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des FTDX10 (USB), SunSDR2 PRO (LAN). Alles hängt an einem Windows-PC, Bedienung auch aus der Ferne.
+
+## 2. Stand
+
+| Teil | Stand | geprüft |
+|---|---|---|
+| Flex-Nachbildung (Discovery, TCP, VITA-49) | fertig | nachgebauter Client `test/client.py`, `test/nanny.py` |
+| RX888 mk2 | fertig | nur Simulator; Windows-USB-Code nur übersetzt |
+| FTDX10: CAT, PTT, Leistung | fertig | nachgebautes Gerät an Pseudo-Schnittstelle |
+| FTDX10: PC-Mikrofon, DAX/TCI-Audio | fertig | nachgebaut; Windows-Soundausgabe nur übersetzt |
+| FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
+| RSPduo/RSP1/1A/1B | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
+| SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
+| **SunSDR2 PRO, Senden** | **geschrieben, fehlerhaft, gesperrt** | siehe Abschnitt 3 |
+| OpenWebRX als Web-888 | fertig | nachgebauter Server |
+| Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
+
+**Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR oder überhaupt unter Windows.** Der erste Schritt unter Windows ist deshalb: starten und schauen, was bricht.
+
+## 3. Hier geht es weiter: SunSDR senden
+
+Dateien: `sunsdr/modulator.go`, `sunsdr/radio.go`, `sunsdr/wire.go`, `sunsdr/sunsdr_test.go`. Gesperrt in `main.go` (Abbruch, wenn `sunsdr-tx` gesetzt ist).
+
+1. **Bekannter Fehler: USB und LSB sind vertauscht.** `design()` in `modulator.go` bildet den Imaginärteil der Filterkoeffizienten mit `-float64(side)`. `block()` wendet die Koeffizienten aber ohne Umkehrung an (Korrelation statt Faltung), das dreht das Vorzeichen. Es muss `+float64(side)` heißen. Der Sender des PRO spiegelt die Seitenbänder selbst: USB muss als **negative** Frequenz übergeben werden.
+2. Deshalb schlägt `TestModulator` in `go test ./sunsdr` derzeit **fehl**. Das ist erwartet; die übrigen Tests des Pakets bestanden beim letzten Lauf.
+3. `TestInit` meldet eine falsche Prüfsumme des Suchpakets nur als Notiz. Richtig für Familie 0x01 sind die Bytes 22/23 = `FD E6`; daraus eine echte Prüfung machen.
+4. Meine Pakete wurden **nicht** Byte für Byte mit solsdr verglichen. Das wäre vor dem ersten Senden sinnvoll.
+5. Danach: Sendetest in `test/sunsdr.py` ergänzen (Reihenfolge der Befehle, Takt 5,12 ms, Ton und Seitenband, CW, Zeitgrenze, Verbindungsabbruch, Programmende), Sperre in `main.go` aufheben, `sunsdr-tx` und die übrigen Schalter in `packaging/sdr-nanny.conf` und `LIESMICH.md` beschreiben.
+
+Zu Punkt 1 bis 4: Dieser Schritt wurde in der bisherigen Umgebung von der automatischen Sicherheitsprüfung abgelehnt (Begründung nur „Undermining Oversight“). Der Nutzer wurde um Freigabe gebeten und hat stattdessen diese Übergabe gewünscht; eine ausdrückliche Antwort dazu gibt es nicht. Also vorher kurz mit ihm klären.
+
+Offene Sicherheitsfragen beim SunSDR:
+
+- Unbekannt ist, ob das Gerät von selbst auf Empfang geht, wenn der PC beim Senden abstürzt. Dem Nutzer vor dem ersten Senden sagen; erste Versuche nur an der Dummy-Load und mit Griff zum Netzschalter.
+- PTT schaltet immer auch den PA-Ausgang auf der Rückseite. Eine angeschlossene Endstufe wird mitgetastet.
+- Das Gerät sendet laut solsdr auch außerhalb der Amateurbänder, es gibt keine Sperre im Gerät.
+- `link.do()` nimmt jede Antwort des Geräts als Bestätigung, ohne den Befehl zu vergleichen. Für MOX wäre eine genauere Prüfung besser.
+- Leistung ist in Prozent, umgerechnet mit `255·√(p/100)`. Voller Ausschlag sind laut solsdr etwa 6,5 W auf 160 m bis 17 W auf 10 m.
+
+## 4. Weitere offene Punkte
+
+- **CW-Takt unter Last:** Im Test wurden Zeichen bei ausgelastetem Rechner um 10 bis 35 ms ungleichmäßig, auch schon in 2.0. Idee: Goroutine in `flex/cw.go` (`keyer.run`) an einen Thread mit hoher Priorität binden.
+- `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Audio-Aussetzer, Pegel des RX888). Auf einem ruhigen Rechner bestand es mehrfach hintereinander.
+- TUNE, Sende-Messwerte (Leistung, SWR, ALC) und Tuner fehlen. Der FTDX10 liefert Messwerte über `RM`: 4 = ALC, 5 = PO, 6 = SWR. Der SunSDR liefert nur eine ungeeichte Vorwärtsleistung.
+- WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
+
+Dem Nutzer vorgeschlagene Ideen für besseren Empfang, noch nicht entschieden:
+
+1. Mantelwellensperren, Empfangsschleife abseits des Hauses (keine Software).
+2. **Störaustastung mit dem RSPduo:** beide Tuner synchron, der zweite an einer Hilfsantenne, Störung nach Betrag und Phase abziehen. Mein Favorit für den nächsten Einbau.
+3. 30-MHz-Tiefpass und Mittelwellen-Hochpass vor dem RX888.
+4. Pro Slice automatisch die Antenne mit dem besten Rauschabstand vorschlagen.
+5. NR2 in AetherSDR probieren.
+
+## 5. Aufbau
+
+Go-Modul `rx888flex` (alter Projektname), nur Standardbibliothek, kein cgo.
+
+| Ordner | Inhalt |
+|---|---|
+| `main.go`, `web.go`, `web.html` | Einstellungen, Zusammenbau, Statusseite |
+| `flex/` | Flex-Server. `source.go` Empfänger = RX-Antenne, `trx.go` Sender = TX-Antenne und PTT, `session.go` Befehle, `pan.go` Panadapter, `cw.go` CW-Geber, `txaudio.go` Sende-Audio (UDP 4991), `vita.go` Pakete, `net.go` Discovery, `kiwi.go` Web-888-Server, `owrx.go` OpenWebRX-Übersetzer |
+| `dsp/` | Kanalbildung über eine große FFT, Demodulation, Spektren |
+| `rx888/`, `firmware/` | USB-Treiber (WinUSB, CyUSB3) und FX3-Firmware |
+| `sdrplay/` | SDRplay-API 3.15 zur Laufzeit geladen; `iq.go` I/Q → reelles Signal |
+| `sunsdr/` | Netzwerktreiber, Hochtaster, Modulator |
+| `rig/` | FTDX10: CAT, CW-Leitung |
+| `sound/` | Ausgabe auf die USB-Soundkarte (waveOut) |
+| `sim/` | künstliche Signale |
+| `internal/xiph/` | Opus-Decoder aus goxiph (BSD-3), nur Paketnamen geändert |
+| `packaging/` | Konfigurationsvorlage, Batch-Dateien, `build.ps1` |
+
+Grundgedanken:
+
+- Die Signalverarbeitung kennt nur **reelle** Abtastwerte. I/Q-Quellen werden in ein reelles Signal mit der Mittenfrequenz bei FS/4 umgerechnet; `Source.base` ist die Funkfrequenz bei 0 Hz. Raten: RX888 61,44 oder 122,88 MS/s, SDRplay 7,68 MS/s I/Q → 15,36, SunSDR 312,5 kS/s I/Q → 7,68. Die Kanalrate muss ein Vielfaches von 24 kHz ergeben.
+- `Tuner.Window()` beschreibt Quellen mit begrenztem Fenster, das Slice und Panadapter folgt.
+- Fällt ein Empfänger aus, weichen Slices auf einen anderen aus und kehren zurück (`want` merkt sich den Wunsch).
+- Sperren: `Server.mu` (Sitzungen, Slices, Sender) vor `Server.audioMu` (Audiopuffer). Die Geräte rufen `Changed`, `Ready` und `Keyed` auf, die `Server.mu` nehmen; sie dürfen dabei keine eigene Sperre halten.
+- Es sendet nie mehr als ein Gerät. Jeder Wechsel zählt `Server.tail` hoch, damit ein verzögertes Ausschalten kein neues Senden abbricht.
+
+## 6. Fakten, die Mühe gekostet haben
+
+**AetherSDR** (gelesen in Commit 283a311):
+
+- Sendeaudio kommt an **UDP 4991**, die Ströme müssen von 4993 kommen. Ohne erstes UDP-Paket binnen 10 s trennt AetherSDR.
+- Das Mikrofon kommt immer als Opus (24 kHz Stereo, 10 ms, 70 kbit/s, PCC 0x8005), DAX als float32 Stereo (0x03E3) oder int16 mono (0x0123).
+- Der Strom `dax_tx` **muss `tx=1` melden**, sonst verweigert AetherSDR das Tasten für Digimodes. Quelle wie beim Flex: `transmit set dax=1` heißt DAX, sonst Mikrofon.
+- Unter Windows hat AetherSDR kein eigenes DAX; WSJT-X geht über TCI, Port 50001.
+- Fernseitiges CW: `cw key … time=0x… index=…` kommt viermal per UDP und einmal per TCP. CW-Text: `cwx send "TEXT" block`, Leerzeichen als 0x7F; Antwort `<Index des ersten Zeichens>,<block>`, Fortschritt mit `cwx sent=<Index>`.
+- Antennennamen sind frei wählbar. AetherSDR verbindet sich nur mit einem Radio. Ping kommt jede Sekunde, 4 s Stille beenden bei uns das Senden.
+- WSJT-X mit „Fake It“ verstellt die Frequenz unmittelbar vor und nach dem Senden. Änderungen während des Sendens müssen danach nachgeholt werden.
+
+**FTDX10:** CAT über den Enhanced COM Port, 38400, 8N2. `TX1;`/`TX0;`, `PC005`–`PC100`, Menüs lesen mit `EX010113` (SSB MOD SOURCE, 1 = REAR), `EX010114` (REAR SELECT, 1 = USB), `EX020116` (PC KEYING, 3 = DTR), `EX030116` (Sendezeitbegrenzung). Das Programm liest diese Menüs nur, es verstellt nichts. Einen HF-Wasserfall gibt das Gerät über CAT nach bisherigem Kenntnisstand nicht heraus.
+
+**SDRplay:** Strukturen über feste Offsets, mit dem C-Compiler aus den Headern 3.15 bestimmt (`sdrplay/api_windows.go`). Ein Gerät je Prozess. Übersteuerungsmeldungen müssen bestätigt werden, aber nicht aus dem Callback.
+
+**SunSDR2 PRO** (aus solsdr und ArtemisSDR, nicht selbst gemessen):
+
+- Eigener Absenderport für Befehle muss 50001 sein, Datenport 50002 in beide Richtungen.
+- Jedes Empfangspaket wird mit einem Stillepaket (0xFE) beantwortet, sonst endet der Strom nach rund 8 s.
+- Rate über Index in Byte 56 und 58 des Pakets 0x01 (3 = 312,5 kS/s); Byte 54 = Zahl der Empfänger.
+- 24 Bit, little endian, **Q vor I**. Frequenz in 0,1 Hz: erst 0x09, dann 0x08.
+- Senden immer mit 39062,5 S/s, 200 Werte je 5,12 ms, Opcode 0xFD, egal welche Empfangsrate.
+- Reihenfolge: Frequenz → 0x20 (Byte 18 = 0) → 0x17 Leistung → 0x06 = 1. Ende: 0x06 = 0 → 0x20 (Byte 18 = 1).
+- 0x24 nicht anfassen: 0 kann den Sender stumm schalten.
+- Während des Sendens kommt kein Empfang; `transmit()` speist Stille ein, damit die Audiouhr weiterläuft.
+- 0x1D = 1 schaltet auf externe 10 MHz. Bei uns ab Werk 0 (`sunsdr-extref`).
+
+**Go:** `simd`-Code in Methoden brachte den Compiler zum Absturz; deshalb stehen die Schleifen in freien Funktionen. `sound` weicht nie auf ein anderes Wiedergabegerät aus.
+
+## 7. Bauen und prüfen
+
+Gebaut mit Go 1.27.5. PowerShell im Projektordner:
+
+```
+$env:GOEXPERIMENT = "simd"
+go vet ./...
+go test ./...
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 2.2
+```
+
+`go test ./dsp` dauert etwa eine Minute. `build.ps1` ist neu und noch nie gelaufen. Eine vorhandene `sdr-nanny.conf` in `fertig\sdr-nanny` überschreibt es nicht.
+
+Die Skripte in `test/` brauchen **Linux oder WSL** (Pseudo-Schnittstellen, 127.0.0.2), Python 3 mit numpy, `mic.py` zusätzlich ffmpeg mit libopus:
+
+```
+export GOEXPERIMENT=simd
+go build -o sdr-nanny .
+python3 test/ftdx10.py ./sdr-nanny
+python3 test/mic.py    ./sdr-nanny
+python3 test/nanny.py  ./sdr-nanny
+python3 test/sunsdr.py ./sdr-nanny
+./sdr-nanny -sim -no-browser &     # für die beiden folgenden, 30 s warten
+python3 test/client.py; python3 test/kiwi.py
+```
+
+Unter Linux läuft das Programm nur mit `-sim` und dem SunSDR; die USB-Treiber gibt es nur für Windows.
+
+Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite), 8074 ff. (OpenWebRX), UDP 50001 und 50002 (SunSDR). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
+
+Vorschlag für den Anfang: `git init`, alles einchecken, `fertig/` ausnehmen.
+
+## 8. Referenzquellen
+
+Nicht im ZIP, bei Bedarf klonen. In Klammern der gelesene Stand.
+
+- https://github.com/aethersdr/AetherSDR (283a311) – maßgeblich für das Verhalten des Clients; `src/core/backends/flex`, `src/models`, `src/core/AudioEngine.cpp`, `src/core/TciServer.cpp`
+- https://github.com/nigelfenton/Aether-gate (82f19a7) – Vorlage der Flex-Nachbildung
+- https://github.com/jfrancis42/solsdr (a811e1a) – SunSDR2 PRO, `ARTEMISSDR.md`, `solsdr/tx_session.py`, `solsdr/mock_radio.py`
+- https://github.com/kk68/ArtemisSDR (63869a4) und https://github.com/kk68/ArtemisSDR-NXT (2fa88ac) – SunSDR2 DX; NXT baut auf AetherSDR auf
+- https://github.com/srcejon/sdrplayapi (4d83f83) – SDRplay-Header; https://github.com/msiner/sdrplay-go (890c259)
+- https://github.com/ka9q/ka9q-radio (4a4bb64), https://github.com/ringof/rx888-tools (7c2eee6), https://github.com/ringof/rx888-firmware (f97f213), https://github.com/ik1xpv/ExtIO_sddc (331b35c) – RX888
+- https://github.com/luarvique/openwebrx (2753bcf) – OpenWebRX
+- https://github.com/faide/goxiph (da6c86d) – Opus-Decoder
+- https://rigpix.com/yaesu/ftdx10_cat_manual.pdf – CAT-Handbuch
+
+**Lizenz:** SDR-Nanny steht unter GPL-3.0-or-later. solsdr steht unter **GPL-2.0-only**, das passt nicht zusammen: nur Protokollfakten übernehmen, keinen Code. Herkunft steht in `NOTICE.md`.

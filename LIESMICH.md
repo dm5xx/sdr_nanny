@@ -1,0 +1,100 @@
+# SDR-Nanny – deine Funkgeräte als ein FlexRadio für AetherSDR
+
+Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio namens „SDR-Nanny“. Dahinter stecken deine Geräte. Du wählst sie in AetherSDR als Antenne:
+
+| Gerät | in AetherSDR |
+|---|---|
+| RX888 mk2 | RX-Antenne „RX888“, ganze Kurzwelle auf einmal |
+| SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
+| FTDX10 | TX-Antenne „FTDX10“ |
+| SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; Senden folgt |
+
+Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster. Schaltest du ein Gerät aus, verschwindet seine Antenne und die Slices weichen auf die andere aus; kommt es wieder, kehren sie zurück.
+
+## Einrichten
+
+1. ZIP entpacken, `sdr-nanny.conf` mit dem Editor öffnen und bei den Geräten, die du hast, das `#` entfernen.
+2. `sdr-nanny.exe` starten. Die Statusseite öffnet sich im Browser. Fragt die Windows-Firewall, den Zugriff für **private Netzwerke** erlauben. Warnt SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
+3. In AetherSDR das Radio „SDR-Nanny“ auswählen.
+
+Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VPN: Das Protokoll kennt kein Passwort, die Ports dürfen nicht offen im Internet stehen. Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073.
+
+**RX888:** an eine USB-3-Buchse. Läuft er schon mit HDSDR oder SDR Console über den Cypress-Treiber, ist nichts zu tun. Meldet die Statusseite einen fehlenden Treiber: [Zadig](https://zadig.akeo.ie/) starten, „Options → List All Devices“, das Gerät mit der USB-ID **04B4 00F3** wählen, Treiber WinUSB installieren; danach dasselbe für die neue ID **04B4 00F1**. Unbedingt auf die ID achten: Zadig ersetzt den Treiber des gewählten Geräts.
+
+**SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A und RSP1B. Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
+
+**SunSDR2 PRO:** `sunsdr = auto` genügt, wenn er im selben Netz hängt. ExpertSDR muss geschlossen sein, beide zugleich geht nicht. SDR-Nanny weckt das Gerät, schaltet es ein und beim Beenden wieder ab. Das Empfangsfenster ist 300 kHz breit und folgt Slice und Panadapter; Slices außerhalb sind so lange stumm. Der RF-Gain-Regler schaltet Abschwächer und Vorverstärker in Stufen (-20, -10, 0, +10 dB). Die Pegel sind nicht geeicht (`sunsdr-trim`). Das Protokoll ist nicht vom Hersteller veröffentlicht, sondern von Funkamateuren entschlüsselt. Der SunSDR2 DX wird nicht unterstützt.
+
+## Senden mit dem FTDX10
+
+Der FTDX10 folgt dem Slice, der in AetherSDR das TX trägt. Frequenz und Betriebsart laufen in beide Richtungen, auch wenn du am Gerät drehst. Die Sendeleistung stellst du ebenfalls in AetherSDR.
+
+Nach `ftdx10-tx = true` und dem Neustart geht:
+
+- **SSB, AM, FM:** mit dem Mikrofon am PC, auch aus der Ferne (`ftdx10-audio`).
+- **Digimodes:** unter Windows über den TCI-Server von AetherSDR (Port 50001). In WSJT-X (Improved oder ab 3.x) als Rig „Expert Electronics (TCI)“ wählen und TCI-Audio einschalten. Audio, Frequenz und PTT laufen darüber, Soundkarten sind nicht einzustellen. `ftdx10-audio` muss auch dafür gesetzt sein.
+- **CW:** Text und Makros aus AetherSDR oder eine Taste am PC (`ftdx10-cw`).
+
+### Einstellungen am FTDX10
+
+| Menü | Punkt | Wert |
+|---|---|---|
+| RADIO SETTING → MODE SSB | SSB MOD SOURCE | REAR |
+| RADIO SETTING → MODE SSB | REAR SELECT | USB |
+| RADIO SETTING → MODE PSK/DATA | DATA MOD SOURCE, REAR SELECT | REAR, USB |
+| CW SETTING → MODE CW | PC KEYING | DTR |
+| OPERATION SETTING → GENERAL | TX TIME OUT TIMER | z. B. 5 Minuten |
+
+Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt auf der Statusseite, was nicht passt. Es verstellt nichts. Mit REAR ist das Mikrofon am Gerät in SSB abgeschaltet.
+
+### Vor dem ersten Senden
+
+- **Empfänger schützen:** RX888 und SDRplay vertragen keine Sendeleistung. Ihre Antennen müssen beim Senden sicher abgetrennt sein.
+- An der Dummy-Load mit kleiner Leistung anfangen. `ftdx10-audio-gain` und RPORT GAIN so weit verringern, dass die ALC im erlaubten Bereich bleibt. Die USB-Soundkarte des FTDX10 verzerrt sonst.
+
+Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
+
+## Mit anderen Empfängern mischen
+
+- **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners, Port 8073). Darüber kommt nur der RX888, mit 12 kHz Audio-Abtastrate.
+- **KiwiSDR und Web-888 aus dem Internet** bindet AetherSDR selbst auf demselben Weg ein.
+- **OpenWebRX:** `openwebrx = http://adresse:port` eintragen; der Empfänger erscheint als Web-888 auf Port 8074. Er deckt nur das Band ab, das sein Betreiber eingestellt hat.
+
+## Ausprobieren ohne Geräte
+
+„Test ohne Geraete.bat“ erzeugt künstliche Signale, zum Beispiel Träger auf 14,074 MHz (-73 dBm), CW auf 14,025 MHz und einen AM-Sender auf 6,070 MHz.
+
+## Wenn etwas nicht geht
+
+| Anzeige | Abhilfe |
+|---|---|
+| Radio fehlt in AetherSDR | Es erscheint erst, wenn mindestens ein Empfänger da ist. Danach Firewall prüfen. |
+| „hängt nur an USB 2“ oder „nur … % der Daten angekommen“ | andere USB-3-Buchse, kürzeres Kabel, kein passiver Hub |
+| „Rechner zu langsam“ | weniger Panadapter öffnen; `sdr-nanny -bench` zeigt die Reserve |
+| „Wiedergabegerät … nicht gefunden“ | Namen mit „Audiogeraete anzeigen.bat“ nachsehen und bei `ftdx10-audio` eintragen |
+| „UDP-Port 4991 … belegt“ | SDR-Nanny läuft schon, oder ein anderes Programm benutzt den Port |
+| Wandler übersteuert | Verstärkung verringern, RF-Gain in AetherSDR oder auf der Statusseite |
+
+## Was nicht geht
+
+- Senden mit dem SunSDR2 PRO (noch gesperrt).
+- TUNE aus AetherSDR, die Sende-Messwerte (Leistung, SWR, ALC) und der Antennentuner.
+- **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
+- DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
+- SmartLink. Über das Internet geht es mit einem VPN.
+
+**Stand der Prüfung:** Alles ist gegen nachgebaute Geräte und einen nachgebauten AetherSDR-Client geprüft, noch nichts an echten Geräten.
+
+## Selbst übersetzen
+
+Go 1.27 genügt:
+
+```
+set GOEXPERIMENT=simd
+go build -o sdr-nanny.exe .
+go test ./...
+```
+
+Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` (SunSDR2 PRO, Empfang), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.
+
+Lizenz: GPL-3.0-or-later, Quellen und Urheber in NOTICE.md.

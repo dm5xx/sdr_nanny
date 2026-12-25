@@ -1,0 +1,277 @@
+package flex
+
+import (
+	"math"
+	"time"
+)
+
+// Rig is a transceiver that follows the transmit slice.
+type Rig interface {
+	Follow(hz float64, mode string)
+	PTT(on bool) bool
+	Key(down bool) bool // CW key; false if there is no key line
+	Online() bool
+	Dial() (hz float64, mode string, ok bool)
+	Power() int // watts, 0 = unknown
+	SetPower(w int)
+	State() string
+	Hints() []string // settings at the radio that should be changed
+}
+
+// TRX is a transceiver behind the server; clients see it as a transmit antenna.
+type TRX struct {
+	Name string
+	TX   bool // the user has allowed transmitting
+
+	s   *Server
+	rig Rig
+	mic *txAudio
+	up  bool // guarded by Server.mu
+	pwr int  // last reported
+}
+
+// AddTRX attaches a transceiver before Run. The rig has to call Changed and Keyed.
+func (s *Server) AddTRX(name string, tx bool) *TRX {
+	t := &TRX{Name: name, TX: tx, s: s}
+	s.trxs = append(s.trxs, t)
+	return t
+}
+
+func (t *TRX) SetRig(r Rig) { t.rig = r }
+
+// SetMic attaches the transmitter's audio input.
+func (t *TRX) SetMic(m Mic, gainDB float64, delay time.Duration) {
+	t.mic = &txAudio{out: m, gain: float32(math.Pow(10, gainDB/20)), delay: delay}
+}
+
+func (s *Server) txSlice() *slice {
+	for _, l := range s.slices {
+		if l.tx {
+			return l
+		}
+	}
+	return nil
+}
+
+// txTRX is the transceiver that would transmit now.
+func (s *Server) txTRX() *TRX {
+	if l := s.txSlice(); l != nil {
+		return l.trx
+	}
+	return nil
+}
+
+func (s *Server) canTX() bool {
+	for _, t := range s.trxs {
+		if t.TX {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) hasMic() bool {
+	for _, t := range s.trxs {
+		if t.mic != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// defaultTRX is the first transceiver that is switched on, else the first.
+func (s *Server) defaultTRX() *TRX {
+	for _, t := range s.trxs {
+		if t.up {
+			return t
+		}
+	}
+	if len(s.trxs) > 0 {
+		return s.trxs[0]
+	}
+	return nil
+}
+
+func (s *Server) txAntennas(cur *TRX) string {
+	l := ""
+	for _, t := range s.trxs {
+		if t.up || t == cur {
+			l += "," + t.Name
+		}
+	}
+	if l == "" {
+		return noTX
+	}
+	return l[1:]
+}
+
+const noTX = "KEINE" // transmit antenna when there is no transceiver
+
+func (t *TRX) name() string {
+	if t == nil {
+		return noTX
+	}
+	return t.Name
+}
+
+func (s *Server) interlocks() {
+	for x := range s.sessions {
+		x.interlock()
+	}
+}
+
+// Ready tells that the radio has been switched on, for radios without knobs.
+func (t *TRX) Ready() {
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	t.arrive()
+	if l := t.s.txSlice(); l != nil && l.trx == t {
+		l.apply()
+	}
+}
+
+func (t *TRX) arrive() {
+	s := t.s
+	if !t.up {
+		t.up = true
+		// A transmit slice whose transceiver is off goes to the one just switched on.
+		if l := s.txSlice(); l != nil && (l.trx == nil || !l.trx.up) {
+			l.trx = t
+		}
+		s.interlocks()
+		s.tellAntennas()
+	}
+}
+
+// Changed takes a frequency or mode set at the radio's own knobs.
+func (t *TRX) Changed(hz float64, mode string) {
+	s := t.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t.arrive()
+	l := s.txSlice()
+	if l == nil || l.trx != t || s.txOn.Load() {
+		return
+	}
+	if mode == "AM" && l.p.Mode == "SAM" {
+		mode = "SAM"
+	}
+	if !l.tune(hz) {
+		return // outside what the receiver covers
+	}
+	l.setMode(mode)
+	l.apply()
+	l.report("RF_frequency", "mode", "filter_lo", "filter_hi")
+	if p := l.pan; math.Abs(hz-p.center) > p.span*.45 {
+		p.setCenter(hz)
+		p.report()
+	}
+}
+
+// Keyed takes the radio going to transmit or back to receive.
+func (t *TRX) Keyed(on bool) {
+	s := t.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !on && s.txT != nil && s.txT != t {
+		return // another one is transmitting
+	}
+	s.txOn.Store(on)
+	if !on {
+		s.txBy, s.txT = nil, nil
+		s.cw.flush()
+	}
+	s.interlocks()
+}
+
+// key asks the radio to transmit for a client; the caller holds mu.
+func (s *Server) key(x *session) bool {
+	l := s.txSlice()
+	if l == nil || l.sess != x || l.trx == nil || !l.trx.TX || !l.trx.up {
+		return false
+	}
+	t := l.trx
+	if s.txT != nil && s.txT != t {
+		return false // never two transmitters at once
+	}
+	if t.mic != nil && s.txBy == nil {
+		t.mic.out.Reset()
+	}
+	if !t.rig.PTT(true) {
+		return false
+	}
+	s.txBy, s.txT = x, t
+	s.tail++
+	return true
+}
+
+// unkey ends any transmission at once.
+func (s *Server) unkey() {
+	s.tail++
+	s.cw.flush()
+	for _, t := range s.trxs {
+		t.rig.PTT(false)
+	}
+	s.txBy = nil
+}
+
+// release ends a transmission at the operator's wish, once the audio that is
+// still under way has been transmitted.
+func (s *Server) release() {
+	t := s.txT
+	if t == nil || t.mic == nil || s.txBy == nil || s.txBy.mic != "PC" && !s.txBy.txDax || s.cwMode() {
+		s.unkey()
+		return
+	}
+	if s.ending == s.tail {
+		return // already ending
+	}
+	s.tail++
+	n := s.tail
+	s.ending = n
+	time.AfterFunc(t.mic.delay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.tail == n {
+			s.unkey()
+		}
+	})
+}
+
+func (s *Server) cwMode() bool { l := s.txSlice(); return l != nil && l.p.Mode == "CW" }
+
+// tickTRX runs every 200 ms.
+func (s *Server) tickTRX() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.trxs {
+		if up := t.rig.Online(); !up && t.up {
+			t.up = false
+			if s.txT == t {
+				s.txOn.Store(false)
+				s.txBy, s.txT = nil, nil
+				s.cw.flush()
+			}
+			if l := s.txSlice(); l != nil && l.trx == t {
+				if o := s.defaultTRX(); o != nil && o.up {
+					l.trx = o
+					l.apply()
+				}
+			}
+			s.interlocks()
+			s.tellAntennas()
+		}
+		if p := t.rig.Power(); p != t.pwr {
+			t.pwr = p
+			for x := range s.sessions {
+				x.transmit()
+			}
+		}
+	}
+	// AetherSDR pings every second. A client that keyed and fell silent has
+	// crashed or lost its network.
+	if x := s.txBy; x != nil && (!s.sessions[x] || time.Since(x.seen) > 4*time.Second) {
+		logf("[flex] %s meldet sich nicht mehr – zurück auf Empfang", x.peer)
+		s.unkey()
+	}
+}

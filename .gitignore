@@ -1,0 +1,7 @@
+fertig/
+*.exe
+/sdr-nanny
+__pycache__/
+web-tests/node_modules/
+web-tests/test-results/
+web-tests/.bin/

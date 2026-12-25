@@ -1,0 +1,69 @@
+package sim
+
+import (
+	"math"
+	"math/rand"
+	"sync/atomic"
+	"time"
+)
+
+// IQ stands in for an SDRplay: complex baseband around a tunable frequency.
+type IQ struct {
+	Rate float64
+	Source
+	lo atomic.Uint64
+}
+
+func (s *IQ) SetCenter(hz float64)                    { s.lo.Store(math.Float64bits(hz)) }
+func (s *IQ) Window() (use, show, off, least float64) { return 2.995e6, 3.84e6, 250e3, 3.2e6 }
+func (s *IQ) AutoMax() int                            { return 20 }
+func (s *IQ) State() string                           { return "Simulator (kein SDRplay in Benutzung)" }
+
+// Run writes samples at the real-time rate until stop closes.
+func (s *IQ) Run(sink func(i, q []int16), onState func(bool), stop <-chan struct{}) {
+	const n = 32768
+	amp := func(dbm float64) float64 { return 32768 * math.Pow(10, (dbm-1.4)/20) }
+	noise := make([]float32, 1<<20)
+	for i := range noise {
+		noise[i] = float32(rand.NormFloat64() * amp(-120) * math.Sqrt(s.Rate/2800) / math.Sqrt2)
+	}
+	i16, q16 := make([]int16, n), make([]int16, n)
+	fi, fq := make([]float32, n), make([]float32, n)
+	onState(true)
+	start := time.Now()
+	for pos := int64(0); ; pos += n {
+		lo := math.Float64frombits(s.lo.Load())
+		for k := range fi {
+			fi[k], fq[k] = noise[(pos+int64(k))&(1<<20-1)], noise[(pos*7+int64(k)+12345)&(1<<20-1)]
+		}
+		for _, c := range Signals {
+			f := c.MHz*1e6 - lo
+			if math.Abs(f) > 3.1e6 { // the tuner's filter
+				continue
+			}
+			// absolute phase, so that blocks join
+			_, ph := math.Modf(f / s.Rate * float64(pos))
+			si, co := math.Sincos(2 * math.Pi * ph)
+			ds, dc := math.Sincos(2 * math.Pi * f / s.Rate)
+			z, d, a := complex(co, si), complex(dc, ds), complex(amp(c.DBm), 0)
+			z *= a
+			for k := range fi {
+				fi[k] += float32(real(z))
+				fq[k] += float32(imag(z))
+				z *= d
+			}
+		}
+		g := float32(math.Pow(10, s.NetGain()/20))
+		for k := range fi {
+			i16[k] = int16(min(max(math.Floor(float64(fi[k]*g+rand.Float32())), -32768), 32767))
+			q16[k] = int16(min(max(math.Floor(float64(fq[k]*g+rand.Float32())), -32768), 32767))
+		}
+		sink(i16, q16)
+		d := time.Until(start.Add(time.Duration(float64(pos+n) / s.Rate * 1e9)))
+		select {
+		case <-stop:
+			return
+		case <-time.After(max(d, 0)):
+		}
+	}
+}

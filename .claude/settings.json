@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/kb.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "kb-core@dm5xx": true,
+    "embedded-cpp@dm5xx": false,
+    "web-ui-test@dm5xx": true
+  }
+}
