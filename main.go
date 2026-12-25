@@ -41,9 +41,74 @@ func (h hw) NetGain() float64      { return math.Float64frombits(h.Net.Load()) }
 func (h hw) FullScaleDBm() float64 { return rx888.FullScaleDBm }
 func (h hw) GainRange() (int, int) { return rx888.GainMin, rx888.GainMax }
 
+// program is one set of options: what main itself needs, and the rest as functions.
+type program struct {
+	conf                *string
+	ver, sounds, bench  *bool
+	app, describe, save *bool // for the window (app/)
+	measure             func()
+	check               func() error // do the options fit together?
+	// run works until quit is closed and leaves every device in a safe state; ready gets the server early on.
+	run func(quit <-chan struct{}, ready func(*flex.Server)) error
+}
+
 func main() {
-	host, _ := os.Hostname()
 	fs := flag.NewFlagSet("sdr-nanny", flag.ExitOnError)
+	p := define(fs)
+	fs.Parse(os.Args[1:])
+	err := readConfig(fs, *p.conf)
+	if err == nil && fs.NArg() > 0 { // e.g. "-rx888 false": everything after it was ignored
+		err = fmt.Errorf("unverständliche Angabe %q beim Start (Schreibweise: -name=wert)", fs.Arg(0))
+	}
+	switch {
+	case *p.ver:
+		fmt.Println("SDR-Nanny", build, runtime.GOOS, runtime.GOARCH)
+		return
+	case *p.describe:
+		describe(confPath(*p.conf))
+		return
+	case *p.save:
+		saveChanges(confPath(*p.conf))
+		return
+	case *p.sounds:
+		fmt.Println("Wiedergabe (…-audio):")
+		for _, n := range sound.Names() {
+			fmt.Println("  " + n)
+		}
+		fmt.Println("Aufnahme (ic…-rx):")
+		for _, n := range sound.InNames() {
+			fmt.Println("  " + n)
+		}
+		return
+	}
+	log.SetFlags(log.Ltime)
+	debug.SetGCPercent(200)
+	// Before anything can transmit: unasked, Go lets Windows end the process at logoff without any cleanup.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	if *p.app {
+		os.Exit(serveApp(p, err, sig, os.Stdin, os.Stdout, os.Stderr))
+	}
+	if err != nil {
+		fatal(err)
+	}
+	if *p.bench {
+		if err := dsp.SelfTest(); err != nil {
+			fatal(err)
+		}
+		p.measure()
+		return
+	}
+	quit := make(chan struct{})
+	go func() { <-sig; close(quit) }()
+	if err := p.run(quit, func(*flex.Server) {}); err != nil {
+		fatal(err)
+	}
+}
+
+// define declares the options; their names are the keys of sdr-nanny.conf.
+func define(fs *flag.FlagSet) *program {
+	host, _ := os.Hostname()
 	conf := fs.String("config", "", "Konfigurationsdatei (sonst sdr-nanny.conf neben dem Programm)")
 	name := fs.String("name", "SDR-Nanny", "Name des Radios in AetherSDR")
 	call := fs.String("call", "SDR-NANNY", "Rufzeichen, das das Radio meldet")
@@ -95,211 +160,215 @@ func main() {
 	workers := fs.Int("workers", 0, "Rechen-Threads für die FFT (0 = automatisch)")
 	simulate := fs.Bool("sim", false, "Empfänger durch künstliche Signale ersetzen")
 	bench := fs.Bool("bench", false, "messen, ob der Rechner schnell genug ist, und beenden")
-	noBrowser := fs.Bool("no-browser", false, "Statusseite nicht automatisch öffnen")
+	app := fs.Bool("app", false, "für das Fenster: Befehle und Zustand über Ein- und Ausgabe")
+	desc := fs.Bool("describe", false, "für das Fenster: alle Einstellungen als JSON ausgeben und beenden")
+	save := fs.Bool("save", false, "für das Fenster: Änderungen als JSON lesen, prüfen, speichern und beenden")
+	fs.Bool("no-browser", false, "veraltet, ohne Wirkung: das Programm öffnet keinen Browser mehr")
 	ver := fs.Bool("version", false, "Version anzeigen")
-	fs.Parse(os.Args[1:])
-	if err := readConfig(fs, *conf); err != nil {
-		fatal(err)
-	}
-	if *ver {
-		fmt.Println("SDR-Nanny", build, runtime.GOOS, runtime.GOARCH)
-		return
-	}
-	if *sounds {
-		fmt.Println("Wiedergabe (…-audio):")
-		for _, n := range sound.Names() {
-			fmt.Println("  " + n)
+	rate := func() float64 {
+		if *six {
+			return 122.88e6
 		}
-		fmt.Println("Aufnahme (ic…-rx):")
-		for _, n := range sound.InNames() {
-			fmt.Println("  " + n)
-		}
-		return
+		return 61.44e6
 	}
-	log.SetFlags(log.Ltime)
-	debug.SetGCPercent(200)
-	if err := dsp.SelfTest(); err != nil {
-		fatal(err)
-	}
-	rate := 61.44e6
-	if *six {
-		rate = 122.88e6
-	}
-	if *bench {
-		runBench(rate, *workers)
-		return
-	}
-	icomRX := false
-	for i := range icoms {
-		icomRX = icomRX || *icoms[i].rx != ""
-	}
-	if !*useRX && *rsp == "" && *sun == "" && !icomRX {
-		fatal(errors.New("kein Empfänger eingestellt: rx888, sdrplay, sunsdr oder den Empfang eines Icom (z. B. ic7300-rx) einschalten"))
-	}
-	if (*micOut != "" || *cwPort != "" || *txOn) && *ftdx == "" {
-		fatal(errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…"))
-	}
-
-	icomTX := false
-	for i := range icoms {
-		if err := icoms[i].check(); err != nil {
-			fatal(err)
-		}
-		icomTX = icomTX || *icoms[i].tx
-	}
-
-	h := fnv.New32a()
-	h.Write([]byte(host + *name))
-	sn := h.Sum32()
-	cfg := flex.Config{
-		Name: clean(*name), Callsign: clean(*call), Model: "FLEX-6700R", IP: *ip, Port: *port,
-		Serial:    fmt.Sprintf("0888-%04d-6700-%04d", sn>>16%10000, sn&0xFFFF%10000),
-		Announce:  strings.Split(*announce, ","),
-		MaxSlices: min(max(*nsl, 1), 8),
-	}
-	if *sunTX && *sun == "" {
-		fatal(errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts"))
-	}
-	if *txOn || *sunTX || icomTX {
-		cfg.Model = "FLEX-6700"
-	}
-	log.Printf("SDR-Nanny %s", build)
-	stop := make(chan struct{})
-	s := flex.New(cfg)
-	var ended []chan struct{} // devices that have to be left in a safe state
-	start := func(f func()) {
-		c := make(chan struct{})
-		ended = append(ended, c)
-		go func() { f(); close(c) }()
-	}
-
-	type runner func(func([]int16), func(bool), <-chan struct{})
-	source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int) {
-		r := s.AddSource(name, fs, trim, fe, workers)
-		if strings.EqualFold(gain, "auto") {
-			r.SetGain(r.StartGain())
-			r.EnableAutoGain()
-		} else {
-			g, err := strconv.ParseFloat(strings.Replace(gain, ",", ".", 1), 64)
-			if err != nil {
-				fatal(fmt.Errorf("Verstärkung %q ist weder eine Zahl noch auto", gain))
+	check := func() error {
+		icomRX := false
+		for i := range icoms {
+			if err := icoms[i].check(); err != nil {
+				return err
 			}
-			r.SetGain(g)
+			icomRX = icomRX || *icoms[i].rx != ""
 		}
-		start(func() { run(r.Sink, r.SetOnline, stop) })
-		go watchLoad(r, stop)
+		if !*useRX && *rsp == "" && *sun == "" && !icomRX {
+			return errors.New("kein Empfänger eingestellt: rx888, sdrplay, sunsdr oder den Empfang eines Icom (z. B. ic7300-rx) einschalten")
+		}
+		if (*micOut != "" || *cwPort != "" || *txOn) && *ftdx == "" {
+			return errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…")
+		}
+		if *sunTX && *sun == "" {
+			return errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts")
+		}
+		for _, g := range []struct {
+			used bool
+			gain string
+		}{{*useRX, *gain}, {*rsp != "", *rspGain}, {*sun != "", *sunGain}} {
+			if _, _, err := parseGain(g.gain); g.used && err != nil {
+				return err
+			}
+		}
+		return nil
 	}
-	if *useRX {
-		var fe flex.FrontEnd
-		var run runner
-		if *simulate {
-			d := &sim.Source{Rate: rate}
-			fe, run = d, d.Run
-		} else {
-			img := firmware.Image
-			if *fw != "" {
-				b, err := os.ReadFile(*fw)
-				if err != nil {
-					fatal(err)
+	run := func(quit <-chan struct{}, ready func(*flex.Server)) error {
+		if err := dsp.SelfTest(); err != nil {
+			return err
+		}
+		if err := check(); err != nil {
+			return err
+		}
+		rate := rate()
+		icomTX := false
+		for i := range icoms {
+			icomTX = icomTX || *icoms[i].tx
+		}
+		h := fnv.New32a()
+		h.Write([]byte(host + *name))
+		sn := h.Sum32()
+		cfg := flex.Config{
+			Name: clean(*name), Callsign: clean(*call), Model: "FLEX-6700R", IP: *ip, Port: *port,
+			Serial:    fmt.Sprintf("0888-%04d-6700-%04d", sn>>16%10000, sn&0xFFFF%10000),
+			Announce:  strings.Split(*announce, ","),
+			MaxSlices: min(max(*nsl, 1), 8),
+		}
+		if *txOn || *sunTX || icomTX {
+			cfg.Model = "FLEX-6700"
+		}
+		log.Printf("SDR-Nanny %s", build)
+		stop := make(chan struct{})
+		s := flex.New(cfg)
+		var ended []chan struct{} // devices that have to be left in a safe state
+		start := func(f func()) {
+			c := make(chan struct{})
+			ended = append(ended, c)
+			go func() { f(); close(c) }()
+		}
+		// The radio must hear "receive", and the receivers be left idle, before we go.
+		defer func() {
+			close(stop)
+			defer s.Close()
+			late := time.After(5 * time.Second)
+			for _, c := range ended {
+				select {
+				case <-c:
+				case <-late:
+					return
 				}
-				img = b
 			}
-			d := &rx888.Device{Rate: uint32(rate), Firmware: img, Dither: *dither, BiasTee: *bias}
-			fe, run = hw{d}, d.Run
+		}()
+
+		type runner func(func([]int16), func(bool), <-chan struct{})
+		source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int) {
+			r := s.AddSource(name, fs, trim, fe, workers)
+			if g, auto, _ := parseGain(gain); auto { // check has seen it
+				r.SetGain(r.StartGain())
+				r.EnableAutoGain()
+			} else {
+				r.SetGain(g)
+			}
+			start(func() { run(r.Sink, r.SetOnline, stop) })
+			go watchLoad(r, stop)
 		}
-		source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers)
-	}
-	if *rsp != "" {
-		ant := "SDRPLAY"
+		if *useRX {
+			var fe flex.FrontEnd
+			var run runner
+			if *simulate {
+				d := &sim.Source{Rate: rate}
+				fe, run = d, d.Run
+			} else {
+				img := firmware.Image
+				if *fw != "" {
+					b, err := os.ReadFile(*fw)
+					if err != nil {
+						return err
+					}
+					img = b
+				}
+				d := &rx888.Device{Rate: uint32(rate), Firmware: img, Dither: *dither, BiasTee: *bias}
+				fe, run = hw{d}, d.Run
+			}
+			source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers)
+		}
+		if *rsp != "" {
+			ant := "SDRPLAY"
+			if *ftdx != "" {
+				ant = "FTDX10" // it sits on the transceiver's RF tap
+			}
+			var fe flex.FrontEnd
+			var run runner
+			if *simulate {
+				d := &sim.IQ{Rate: sdrplay.Rate}
+				var conv sdrplay.Real
+				fe, run = d, func(sink func([]int16), on func(bool), stop <-chan struct{}) {
+					d.Run(func(i, q []int16) { sink(conv.Convert(i, q)) }, on, stop)
+				}
+			} else {
+				d, err := sdrplay.New(*rsp, *rspAnt, *rspPPM)
+				if err != nil {
+					return err
+				}
+				fe, run = d, d.Run
+			}
+			source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2) // the tuner corrects ppm itself
+		}
 		if *ftdx != "" {
-			ant = "FTDX10" // it sits on the transceiver's RF tap
-		}
-		var fe flex.FrontEnd
-		var run runner
-		if *simulate {
-			d := &sim.IQ{Rate: sdrplay.Rate}
-			var conv sdrplay.Real
-			fe, run = d, func(sink func([]int16), on func(bool), stop <-chan struct{}) {
-				d.Run(func(i, q []int16) { sink(conv.Convert(i, q)) }, on, stop)
+			t := s.AddTRX("FTDX10", *txOn)
+			r := &rig.FTDX10{Port: *ftdx, Baud: *catRate, TXLimit: time.Duration(min(max(*txLimit, 5), 600)) * time.Second,
+				Changed: t.Changed, Keyed: t.Keyed}
+			t.SetRig(r)
+			if *txOn {
+				r.CWPort = *cwPort
+				if r.WantUSB = *micOut != ""; r.WantUSB {
+					o := &sound.Out{Name: *micOut}
+					t.SetMic(o, *micGain, sound.Delay)
+					go o.Run(stop)
+				}
+				log.Printf("FTDX10 an %s – SENDEN ERLAUBT, höchstens %d s am Stück", *ftdx, *txLimit)
+			} else {
+				log.Printf("FTDX10 an %s – folgt nur, Senden gesperrt (ftdx10-tx = true schaltet es frei)", *ftdx)
 			}
-		} else {
-			d, err := sdrplay.New(*rsp, *rspAnt, *rspPPM)
-			if err != nil {
-				fatal(err)
-			}
-			fe, run = d, d.Run
-		}
-		source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2) // the tuner corrects ppm itself
-	}
-	if *ftdx != "" {
-		t := s.AddTRX("FTDX10", *txOn)
-		r := &rig.FTDX10{Port: *ftdx, Baud: *catRate, TXLimit: time.Duration(min(max(*txLimit, 5), 600)) * time.Second,
-			Changed: t.Changed, Keyed: t.Keyed}
-		t.SetRig(r)
-		if *txOn {
-			r.CWPort = *cwPort
-			if r.WantUSB = *micOut != ""; r.WantUSB {
-				o := &sound.Out{Name: *micOut}
-				t.SetMic(o, *micGain, sound.Delay)
-				go o.Run(stop)
-			}
-			log.Printf("FTDX10 an %s – SENDEN ERLAUBT, höchstens %d s am Stück", *ftdx, *txLimit)
-		} else {
-			log.Printf("FTDX10 an %s – folgt nur, Senden gesperrt (ftdx10-tx = true schaltet es frei)", *ftdx)
-		}
-		start(func() { r.Run(stop) })
-	}
-	for i := range icoms {
-		if r := icoms[i].attach(s, stop); r != nil {
 			start(func() { r.Run(stop) })
 		}
-	}
-	if *sun != "" {
-		t := s.AddTRX("SUNSDR", *sunTX)
-		r := sunsdr.New(*sun)
-		r.Local, r.ExtRef, r.TX = *ip, *sunRef, *sunTX
-		r.TXLimit = time.Duration(min(max(*sunLimit, 5), 600)) * time.Second
-		r.Ready, r.Keyed = t.Ready, t.Keyed
-		r.SetPower(*sunPower)
-		t.SetRig(r)
-		if *sunTX {
-			t.SetMic(r, *sunMic, sunsdr.Delay)
-			log.Printf("SunSDR2 PRO – SENDEN ERLAUBT, höchstens %d s am Stück", *sunLimit)
+		for i := range icoms {
+			if r := icoms[i].attach(s, stop); r != nil {
+				start(func() { r.Run(stop) })
+			}
 		}
-		source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1)
-	}
-	raisePriority()
-	if *web != "" {
-		go serveWeb(*web, s, runtime.GOOS == "windows" && !*noBrowser)
-	}
-	for i, u := range strings.Split(*owrx, ",") {
-		if u = strings.TrimSpace(u); u != "" {
-			go serveOWRX(8074+i, u)
+		if *sun != "" {
+			t := s.AddTRX("SUNSDR", *sunTX)
+			r := sunsdr.New(*sun)
+			r.Local, r.ExtRef, r.TX = *ip, *sunRef, *sunTX
+			r.TXLimit = time.Duration(min(max(*sunLimit, 5), 600)) * time.Second
+			r.Ready, r.Keyed = t.Ready, t.Keyed
+			r.SetPower(*sunPower)
+			t.SetRig(r)
+			if *sunTX {
+				t.SetMic(r, *sunMic, sunsdr.Delay)
+				log.Printf("SunSDR2 PRO – SENDEN ERLAUBT, höchstens %d s am Stück", *sunLimit)
+			}
+			source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1)
 		}
-	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	errc := make(chan error, 1)
-	go func() { errc <- s.Run() }()
-	var err error
-	select {
-	case <-sig:
-		log.Print("beende …")
-	case err = <-errc:
-	}
-	// The radio must hear "receive", and the receivers be left idle, before we go.
-	close(stop)
-	late := time.After(5 * time.Second)
-	for _, c := range ended {
+		raisePriority()
+		if *web != "" {
+			go serveWeb(*web, s)
+		}
+		for i, u := range strings.Split(*owrx, ",") {
+			if u = strings.TrimSpace(u); u != "" {
+				go serveOWRX(8074+i, u)
+			}
+		}
+		ready(s)
+		errc := make(chan error, 1)
+		go func() { errc <- s.Run() }()
 		select {
-		case <-c:
-		case <-late:
+		case <-quit:
+			log.Print("beende …")
+			return nil
+		case err := <-errc:
+			return err
 		}
 	}
-	if err != nil {
-		fatal(err)
+	return &program{conf: conf, ver: ver, sounds: sounds, bench: bench, app: app, describe: desc, save: save,
+		measure: func() { runBench(rate(), *workers) }, check: check, run: run}
+}
+
+// parseGain reads a gain setting: a number in dB or "auto".
+func parseGain(s string) (db float64, auto bool, err error) {
+	if strings.EqualFold(s, "auto") {
+		return 0, true, nil
 	}
-	s.Close()
+	if db, err = strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64); err != nil {
+		err = fmt.Errorf("Verstärkung %q ist weder eine Zahl noch auto", s)
+	}
+	return
 }
 
 // watchLoad tells the log when the machine or the USB link cannot keep up.
@@ -335,15 +404,23 @@ func clean(s string) string {
 	}, s)
 }
 
+// confPath is the file named with -config, else the one next to the program.
+func confPath(path string) string {
+	if path != "" {
+		return path
+	}
+	if e, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(e), "sdr-nanny.conf")
+	}
+	return "sdr-nanny.conf"
+}
+
 // readConfig applies "name = value" lines for every option not on the command
 // line. Without -config, a missing file is fine.
 func readConfig(fs *flag.FlagSet, path string) error {
 	files := []string{path}
 	if path == "" {
-		files = nil
-		if e, err := os.Executable(); err == nil {
-			files = []string{filepath.Join(filepath.Dir(e), "sdr-nanny.conf")}
-		}
+		files = []string{confPath("")}
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })

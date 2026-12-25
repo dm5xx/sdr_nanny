@@ -16,7 +16,7 @@ import (
 //go:embed web.html
 var page []byte
 
-func serveWeb(addr string, s *flex.Server, browser bool) {
+func serveWeb(addr string, s *flex.Server) {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -66,9 +66,6 @@ func serveWeb(addr string, s *flex.Server, browser bool) {
 	}
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	log.Printf("[web] Statusseite: http://localhost:%s", port)
-	if browser {
-		openBrowser("http://localhost:" + port)
-	}
 	(&http.Server{Handler: m, ReadHeaderTimeout: 5 * time.Second}).Serve(l)
 }
 

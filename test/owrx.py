@@ -7,7 +7,7 @@ if len(sys.argv) < 3: sys.exit(__doc__)
 BIN, URL = sys.argv[1:3]; sys.argv = sys.argv[:1]
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kiwi.py")).read().split("\nst = dict(")[0])
 PORT = 8074
-p = subprocess.Popen([BIN, "-sim", "-web", "", "-no-browser", "-openwebrx", URL], stderr=subprocess.PIPE, text=True)
+p = subprocess.Popen([BIN, "-sim", "-web", "", "-openwebrx", URL], stderr=subprocess.PIPE, text=True)
 lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start()
 def field(m, k): return float([t.split("=")[1] for t in m.split() if t.startswith(k + "=")][0])
 def rows(w, sec, zoom, start):

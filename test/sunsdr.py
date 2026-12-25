@@ -58,7 +58,7 @@ class Sun:
 
 # sunsdr_tx.py uses everything above this line
 s = Sun()
-p = subprocess.Popen([BIN, "-ip", HOST, "-web", "127.0.0.1:8073", "-no-browser", "-rx888=false", "-sunsdr", ME], stderr=subprocess.PIPE, text=True)
+p = subprocess.Popen([BIN, "-ip", HOST, "-web", "127.0.0.1:8073", "-rx888=false", "-sunsdr", ME], stderr=subprocess.PIPE, text=True)
 lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start(); time.sleep(4)
 print("SunSDR2 PRO, Empfang")
 check(any("verbunden" in l for l in lines), "gefunden und eingeschaltet"); check(s.wrongport == 0, "Befehle kommen von Port 50001")

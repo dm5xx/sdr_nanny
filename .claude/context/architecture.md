@@ -8,6 +8,16 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
 `POST /api/gain`; the same port serves the Web-888/KiwiSDR protocol (`flex/kiwi.go`). `flex/owrx.go` translates OpenWebRX.
 
+## Window (app/, C++20 with Qt 6 Widgets; user decision 2026-12-25: native Qt app, no browser, no plain Win32)
+
+`sdr-nanny.exe` (window) starts `sdr-nanny-engine.exe` (this Go program) as a hidden child with `-app`: JSON lines, commands on
+stdin (`Gain`, `Quit`), state every 400 ms on stdout, the log on stderr (`app.go` <-> `app/engine.cpp`). End of stdin = quit,
+so a crash of the window also puts every radio on receive. The log goes through `lossyWriter`: a window that does not read
+never blocks the radio code. `-describe` prints all options, values, COM ports and sound devices, `-save` reads changes, checks
+them with `program.check` and rewrites `sdr-nanny.conf` (comments stay). `settings/fields.go` is the only list of options for the
+window; `TestWindowKnowsEveryOption` compares it with the flags. Saving restarts only the engine. Arguments of the window go to
+the engine. `SDR_NANNY_ENGINE` names another engine (tests).
+
 ## Runtime model
 
 - The DSP knows only **real** samples. I/Q sources are converted to a real signal with the centre at FS/4;
@@ -43,7 +53,8 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
 
 ## Persistence
 
-Only `sdr-nanny.conf` next to the exe (read, never written).
+`sdr-nanny.conf` next to the exe: read by the engine, written only by `-save` (checked copy, then rename). The window keeps its
+place in the registry (`HKCU\Software\SDR-Nanny`).
 
 ## Hardware
 

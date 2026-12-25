@@ -1,4 +1,4 @@
-# Übergabe SDR-Nanny (Stand 25.12.2026, Version 2.1)
+# Übergabe SDR-Nanny (Stand 25.12.2026, Version 3.0)
 
 ## 1. Worum es geht
 
@@ -9,6 +9,7 @@ Vorgaben des Nutzers:
 - **Ein Programm, eine Konfiguration, ein Radio in AetherSDR.** Zwei Radios oder zwei Startdateien waren ausdrücklich falsch.
 - AetherSDR wird nicht verändert und nicht geforkt; der Nutzer will dessen Neuerungen einfach übernehmen können.
 - Nur Windows. Der Debian/Raspberry-Teil wurde auf Wunsch entfernt.
+- Eine echte Windows-App mit Qt, alles in einem Fenster, kein Browser (Entscheidung 25.12.2026; ein reines Win32-Fenster wollte der Nutzer nicht).
 - Der SunSDR soll ohne ExpertSDR laufen.
 - Nicht alle Geräte sind gleichzeitig an; was aus ist, fehlt einfach in der Auswahl.
 - Alles bis 6 m.
@@ -30,10 +31,11 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 | Icom als Empfänger (Wasserfall und Ton vom Gerät, `ic7300-rx`) | fertig | nachgebautes Gerät `test/icom.py`, `rig/scope_test.go`, `flex/direct_test.go`; Windows-Aufnahme nur übersetzt; Pegel des Wasserfalls geschätzt; IC-7800 ohne Wasserfall |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
 | SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
+| Fenster (`app/`, Qt 6, C++) | fertig | `app/test_app.cpp` unter Windows mit simuliertem Empfänger |
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
 | Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
 
-**Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR oder überhaupt unter Windows.** Der erste Schritt unter Windows ist deshalb: starten und schauen, was bricht.
+**Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR .** Unter Windows laufen bisher das Fenster und der Funkteil mit simuliertem Empfänger.
 
 ## 3. SunSDR senden
 
@@ -80,6 +82,8 @@ Go-Modul `rx888flex` (alter Projektname), nur Standardbibliothek, kein cgo.
 | Ordner | Inhalt |
 |---|---|
 | `main.go`, `web.go`, `web.html` | Einstellungen, Zusammenbau, Statusseite |
+| `app/` | das Fenster (C++, Qt 6); startet den Funkteil als Kindprozess |
+| `app.go`, `settings/` | Gegenstelle des Fensters; Beschreibung der Einstellungen, Schreiben der `sdr-nanny.conf` |
 | `flex/` | Flex-Server. `source.go` Empfänger = RX-Antenne, `trx.go` Sender = TX-Antenne und PTT, `session.go` Befehle, `pan.go` Panadapter, `cw.go` CW-Geber, `txaudio.go` Sende-Audio (UDP 4991), `vita.go` Pakete, `net.go` Discovery, `kiwi.go` Web-888-Server, `owrx.go` OpenWebRX-Übersetzer |
 | `dsp/` | Kanalbildung über eine große FFT, Demodulation, Spektren |
 | `rx888/`, `firmware/` | USB-Treiber (WinUSB, CyUSB3) und FX3-Firmware |
@@ -140,7 +144,7 @@ go test ./...
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 2.2
 ```
 
-`go test ./dsp` dauert etwa eine Minute. `build.ps1` ist neu und noch nie gelaufen. Eine vorhandene `sdr-nanny.conf` in `fertig\sdr-nanny` überschreibt es nicht.
+`go test ./dsp` dauert etwa eine Minute. Eine vorhandene `sdr-nanny.conf` in `fertig\sdr-nanny` überschreibt es nicht.
 
 Die Skripte in `test/` brauchen **Linux oder WSL** (Pseudo-Schnittstellen, 127.0.0.2), Python 3 mit numpy, `mic.py` zusätzlich ffmpeg mit libopus:
 
@@ -154,7 +158,7 @@ python3 test/nanny.py  ./sdr-nanny
 python3 test/sunsdr.py ./sdr-nanny
 python3 test/sunsdr_tx.py ./sdr-nanny
 python3 test/owrx.py  ./sdr-nanny http://server:8073   # echter Server, z. B. von receiverbook.de
-./sdr-nanny -sim -no-browser &     # für die beiden folgenden, 30 s warten
+./sdr-nanny -sim &     # für die beiden folgenden, 30 s warten
 python3 test/client.py; python3 test/kiwi.py
 ```
 

@@ -3,5 +3,3 @@
 package main
 
 func raisePriority() {}
-
-func openBrowser(string) {}

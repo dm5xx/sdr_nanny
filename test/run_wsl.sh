@@ -15,7 +15,7 @@ for u in "$@"; do
   python3 test/owrx.py "$bin" "$u" || fail=1
 done
 [ $# -gt 0 ] || echo "--- owrx SKIPPED: no OpenWebRX server given"
-"$bin" -sim -no-browser >/dev/null 2>&1 &
+"$bin" -sim >/dev/null 2>&1 &
 pid=$!
 sleep 30
 for s in client kiwi; do

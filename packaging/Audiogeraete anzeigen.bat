@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-sdr-nanny.exe -list-audio
+sdr-nanny-engine.exe -list-audio
 pause

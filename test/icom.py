@@ -57,7 +57,7 @@ class Radio:
         return b"\xfa"
 
 def start(r, *extra):
-    p = subprocess.Popen([BIN, "-sim", "-web", "", "-no-browser", "-ic7300", r.name, *extra], stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen([BIN, "-sim", "-web", "", "-ic7300", r.name, *extra], stderr=subprocess.PIPE, text=True)
     threading.Thread(target=lambda: [None for _ in p.stderr], daemon=True).start()
     time.sleep(2.5); return p
 def until(f, t=3):

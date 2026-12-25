@@ -7,7 +7,7 @@ exec(src.replace("os.path.abspath(__file__)", repr(os.path.abspath(__file__))))
 TXRATE = 39062.5
 
 def start(*extra):
-    p = subprocess.Popen([BIN, "-ip", HOST, "-web", "", "-no-browser", "-rx888=false", "-sunsdr", ME, *extra], stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen([BIN, "-ip", HOST, "-web", "", "-rx888=false", "-sunsdr", ME, *extra], stderr=subprocess.PIPE, text=True)
     lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start()
     def there():
         try: socket.create_connection((HOST, 4992)).close(); return True
@@ -46,7 +46,7 @@ def spectrum(z):
 
 s = Sun(); r = s
 print("1. Freigabe")
-q = subprocess.run([BIN, "-ip", HOST, "-sunsdr-tx", "-no-browser", "-web", "", "-sim"], stderr=subprocess.PIPE, text=True, timeout=10)
+q = subprocess.run([BIN, "-ip", HOST, "-sunsdr-tx", "-web", "", "-sim"], stderr=subprocess.PIPE, text=True, timeout=10)
 check(q.returncode != 0 and "sunsdr-tx braucht sunsdr" in q.stderr, "sunsdr-tx ohne sunsdr wird abgelehnt")
 p, lines = start("-sunsdr-tx", "-sunsdr-tx-limit", "5", "-sunsdr-power", "25")
 a = client(); S = f"slice {a.sid}"

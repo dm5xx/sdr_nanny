@@ -34,7 +34,7 @@ class Radio:
     def sent(s, c): return [x for _, x in s.log].count(c)
 
 def start(r, *extra):
-    p = subprocess.Popen([BIN, "-sim", "-web", "", "-no-browser", "-ftdx10", r.name, *extra], stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen([BIN, "-sim", "-web", "", "-ftdx10", r.name, *extra], stderr=subprocess.PIPE, text=True)
     lines = []
     threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start()
     time.sleep(2.5); return p, lines

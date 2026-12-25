@@ -9,6 +9,7 @@ SDR-Nanny steht unter der GNU GPL, Version 3 oder neuer (LICENSE).
 - **ExtIO_sddc**, © Oscar Steila (IK1XPV), MIT, https://github.com/ik1xpv/ExtIO_sddc – Ablauf der Aufrufe des Cypress-Treibers unter Windows.
 - **ArtemisSDR**, K0KOZ, https://github.com/kk68/ArtemisSDR, und **solsdr**, Jeff Francis (N0GQ), https://github.com/jfrancis42/solsdr – ihre Entschlüsselung des Netzwerkprotokolls des SunSDR2 (Paketaufbau, Befehle, Einschaltfolge). Der Code in `sunsdr` ist neu geschrieben.
 - **goxiph**, © 2026 the goxiph authors, BSD-3-Clause, https://github.com/faide/goxiph (da6c86d) – Opus-Decoder in `internal/xiph`, unverändert bis auf die Paketnamen; Lizenz und Herkunft in `internal/xiph/LICENSE` und `internal/xiph/NOTICE`.
+- **Qt 6**, © The Qt Company Ltd. und andere, LGPL-3.0, https://www.qt.io – Fenster. Qt und die Bibliotheken, die es braucht, liegen unverändert als DLL bei (Pakete von MSYS2, https://packages.msys2.org, dort auch die Quelltexte); Lizenzen im Ordner `Lizenzen`.
 - **SDRplay API 3.15** – nur Schnittstellenbeschreibung (Aufrufe, Speicherlayout); die Bibliothek selbst liegt nicht bei und wird vom Benutzer installiert.
 
 ## Firmware (firmware/rx888.img)

@@ -1,0 +1,118 @@
+#include "engine.h"
+
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+
+static constexpr int stopLimit = 10000; // ms; the program itself gives the radios 5 s
+
+Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move(a)) {
+    program = qEnvironmentVariable("SDR_NANNY_ENGINE", QCoreApplication::applicationDirPath() + "/sdr-nanny-engine.exe");
+    connect(&process, &QProcess::readyReadStandardOutput, this, &Engine::readState);
+    connect(&process, &QProcess::readyReadStandardError, this, &Engine::readLog);
+    connect(&process, &QProcess::finished, this, &Engine::finished);
+    connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) {
+            error = tr("%1 lässt sich nicht starten: %2").arg(program, process.errorString());
+            finished();
+        }
+    });
+    impatience.setSingleShot(true);
+    impatience.setInterval(stopLimit);
+    connect(&impatience, &QTimer::timeout, this, [this] {
+        emit logLine(tr("Das Funkprogramm endet nicht und wird abgebrochen. Bitte an den Geräten nachsehen, ob sie auf Empfang sind."));
+        process.kill();
+    });
+}
+
+Engine::~Engine() {
+    process.disconnect(this);
+    if (running()) {
+        stop();
+        if (!process.waitForFinished(stopLimit))
+            process.kill();
+    }
+}
+
+void Engine::start() {
+    error.clear();
+    logRest.clear();
+    asked = false;
+    process.start(program, QStringList{"-app"} + args);
+}
+
+void Engine::send(const QJsonObject &command) {
+    if (running())
+        process.write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void Engine::stop() {
+    if (!running() || asked)
+        return;
+    asked = true;
+    send({{"Quit", true}});
+    process.closeWriteChannel();
+    impatience.start();
+}
+
+bool Engine::stopAndWait() {
+    stop();
+    return !running() || process.waitForFinished(stopLimit);
+}
+
+void Engine::setGain(const QString &name, double db) { send({{"Gain", QJsonObject{{"Name", name}, {"Gain", db}}}}); }
+void Engine::setAutoGain(const QString &name) { send({{"Gain", QJsonObject{{"Name", name}, {"Gain", QJsonValue::Null}}}}); }
+
+void Engine::readState() {
+    while (process.canReadLine()) {
+        const auto o = QJsonDocument::fromJson(process.readLine()).object();
+        if (o.contains("Error"))
+            error = o["Error"].toString();
+        if (o.contains("Info"))
+            emit state(o["Info"].toObject(), o["Slices"].toArray());
+    }
+}
+
+void Engine::readLog() {
+    logRest += process.readAllStandardError();
+    for (qsizetype n; (n = logRest.indexOf('\n')) >= 0; logRest.remove(0, n + 1))
+        emit logLine(QString::fromUtf8(logRest.first(n)).trimmed());
+}
+
+void Engine::finished() {
+    impatience.stop();
+    readState();
+    readLog();
+    if (error.isEmpty() && (!asked || process.exitStatus() == QProcess::CrashExit || process.exitCode() != 0))
+        error = tr("Das Funkprogramm ist nicht ordentlich beendet worden (Code %1). Bitte an den Geräten nachsehen, ob sie auf Empfang sind. "
+                   "Das Protokoll zeigt die letzten Meldungen.").arg(process.exitCode());
+    emit stopped(error);
+}
+
+QByteArray Engine::call(const QString &option, const QByteArray &input, QString *error) const {
+    QProcess p;
+    p.start(program, QStringList{option} + args);
+    p.write(input);
+    p.closeWriteChannel();
+    if (!p.waitForFinished(10000) || p.exitCode() != 0) {
+        *error = tr("%1 antwortet nicht: %2 %3").arg(program, p.errorString(), QString::fromUtf8(p.readAllStandardError()).trimmed());
+        return {};
+    }
+    return p.readAllStandardOutput();
+}
+
+QJsonObject Engine::describe(QString *error) const {
+    const auto o = QJsonDocument::fromJson(call("-describe", {}, error)).object();
+    if (!o["Error"].toString().isEmpty())
+        *error = o["Error"].toString();
+    return o;
+}
+
+QString Engine::save(const QJsonObject &changes) const {
+    QString error;
+    const auto answer = call("-save", QJsonDocument(changes).toJson(), &error);
+    if (!error.isEmpty())
+        return error;
+    const auto o = QJsonDocument::fromJson(answer).object();
+    return o.contains("Error") ? o["Error"].toString() : tr("Unverständliche Antwort beim Speichern.");
+}

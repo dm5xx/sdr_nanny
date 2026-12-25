@@ -18,7 +18,7 @@ Never read: `internal/xiph/` (vendored), `firmware/rx888.img`, `fertig/`, `web-t
 
 - Talk German with the user. Code comments are English, program messages German.
 - `GOEXPERIMENT=simd` must be set, otherwise nothing builds.
-- No additional Go modules and no cgo.
+- No additional Go modules and no cgo. The window is a separate C++/Qt 6 program in `app/`, no browser UI (user decision).
 - Anything that transmits needs a time limit, a safe end on abort and is off by default. Never transmit on real
   devices unless the user explicitly wants it at that moment.
 - solsdr is GPL-2.0-only, this project GPL-3.0-or-later: take protocol facts only, never code.
@@ -27,6 +27,7 @@ Never read: `internal/xiph/` (vendored), `firmware/rx888.img`, `fertig/`, `web-t
 
 ## Keep in sync (always)
 
+- New/renamed option -> `settings/fields.go` (a Go test checks it). Protocol `app.go` <-> `app/engine.cpp` -> `app/test_app.cpp`.
 - `web.go`, `web.html`, `flex.Info` -> specs in `web-tests/tests/`.
 - Added/renamed files, types or functions -> `python tools/gen_context.py` (test.ps1 and the UI tests check it).
 - Data flow / locks / hardware changed -> `architecture.md`; commands / gotchas -> `workflows.md`.

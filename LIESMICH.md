@@ -14,13 +14,15 @@ Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster.
 
 ## Einrichten
 
-1. ZIP entpacken, `sdr-nanny.conf` mit dem Editor öffnen und bei den Geräten, die du hast, das `#` entfernen.
-2. `sdr-nanny.exe` starten. Die Statusseite öffnet sich im Browser. Fragt die Windows-Firewall, den Zugriff für **private Netzwerke** erlauben. Warnt SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
+1. ZIP entpacken und `sdr-nanny.exe` starten. Alle Dateien müssen im selben Ordner bleiben. Fragt die Windows-Firewall, den Zugriff für **private Netzwerke** erlauben. Warnt SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
+2. Unter „Einstellungen“ die Geräte eintragen, die du hast, und „Speichern und neu starten“ drücken. Gespeichert wird in `sdr-nanny.conf` neben dem Programm; die Datei lässt sich weiterhin auch mit dem Editor ändern, deine Kommentare bleiben erhalten.
 3. In AetherSDR das Radio „SDR-Nanny“ auswählen.
+
+Das Fenster startet den Funkteil `sdr-nanny-engine.exe` unsichtbar mit und beendet ihn beim Schließen; die Geräte gehen dabei auf Empfang, auch wenn das Fenster abstürzt. Die folgenden Abschnitte nennen die Einstellungen so, wie sie in `sdr-nanny.conf` heißen; im Fenster stehen dieselben mit deutschem Namen. Die alte Statusseite im Browser gibt es weiter unter http://localhost:8073, sie öffnet sich nicht mehr von selbst.
 
 Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VPN: Das Protokoll kennt kein Passwort, die Ports dürfen nicht offen im Internet stehen. Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073.
 
-**RX888:** an eine USB-3-Buchse. Läuft er schon mit HDSDR oder SDR Console über den Cypress-Treiber, ist nichts zu tun. Meldet die Statusseite einen fehlenden Treiber: [Zadig](https://zadig.akeo.ie/) starten, „Options → List All Devices“, das Gerät mit der USB-ID **04B4 00F3** wählen, Treiber WinUSB installieren; danach dasselbe für die neue ID **04B4 00F1**. Unbedingt auf die ID achten: Zadig ersetzt den Treiber des gewählten Geräts.
+**RX888:** an eine USB-3-Buchse. Läuft er schon mit HDSDR oder SDR Console über den Cypress-Treiber, ist nichts zu tun. Meldet die Übersicht einen fehlenden Treiber: [Zadig](https://zadig.akeo.ie/) starten, „Options → List All Devices“, das Gerät mit der USB-ID **04B4 00F3** wählen, Treiber WinUSB installieren; danach dasselbe für die neue ID **04B4 00F1**. Unbedingt auf die ID achten: Zadig ersetzt den Treiber des gewählten Geräts.
 
 **SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A und RSP1B. Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
 
@@ -46,7 +48,7 @@ Nach `ftdx10-tx = true` und dem Neustart geht:
 | CW SETTING → MODE CW | PC KEYING | DTR |
 | OPERATION SETTING → GENERAL | TX TIME OUT TIMER | z. B. 5 Minuten |
 
-Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt auf der Statusseite, was nicht passt. Es verstellt nichts. Mit REAR ist das Mikrofon am Gerät in SSB abgeschaltet.
+Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt in der Übersicht, was nicht passt. Es verstellt nichts. Mit REAR ist das Mikrofon am Gerät in SSB abgeschaltet.
 
 ### Vor dem ersten Senden
 
@@ -70,7 +72,7 @@ Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-lim
 | Time-Out Timer | z. B. 5 Minuten | – |
 | SPLIT | aus | aus |
 
-Das Programm liest beim IC-7300 und IC-7851 diese Einstellungen und zeigt auf der Statusseite, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
+Das Programm liest beim IC-7300 und IC-7851 diese Einstellungen und zeigt in der Übersicht, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
 
 ## Empfangen mit dem Icom selbst
 
@@ -117,11 +119,11 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 |---|---|
 | Radio fehlt in AetherSDR | Es erscheint erst, wenn mindestens ein Empfänger da ist. Danach Firewall prüfen. |
 | „hängt nur an USB 2“ oder „nur … % der Daten angekommen“ | andere USB-3-Buchse, kürzeres Kabel, kein passiver Hub |
-| „Rechner zu langsam“ | weniger Panadapter öffnen; `sdr-nanny -bench` zeigt die Reserve |
+| „Rechner zu langsam“ | weniger Panadapter öffnen; `sdr-nanny-engine -bench` zeigt die Reserve |
 | „Wiedergabegerät … nicht gefunden“ | Namen mit „Audiogeraete anzeigen.bat“ nachsehen und bei `ftdx10-audio` eintragen |
 | „Aufnahmegerät … nicht gefunden“ | Namen mit „Audiogeraete anzeigen.bat“ nachsehen und bei `ic7300-rx` eintragen |
 | „UDP-Port 4991 … belegt“ | SDR-Nanny läuft schon, oder ein anderes Programm benutzt den Port |
-| Wandler übersteuert | Verstärkung verringern, RF-Gain in AetherSDR oder auf der Statusseite |
+| Wandler übersteuert | Verstärkung verringern, RF-Gain in AetherSDR oder in der Übersicht |
 
 ## Was nicht geht
 
@@ -134,12 +136,10 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 
 ## Selbst übersetzen
 
-Go 1.27 genügt:
+Der Funkteil braucht Go 1.27, das Fenster (`app/`) Qt 6, CMake und Ninja aus MSYS2 (UCRT64: `qt6-base`, `cmake`, `ninja`, `gcc`):
 
 ```
-set GOEXPERIMENT=simd
-go build -o sdr-nanny.exe .
-go test ./...
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 3.0
 ```
 
 Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `icom.py` (CI-V, Senden, CW), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` und `sunsdr_tx.py` (SunSDR2 PRO, Empfang und Senden), `owrx.py` (braucht die Adresse eines echten OpenWebRX-Servers), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.

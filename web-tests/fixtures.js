@@ -23,7 +23,7 @@ async function start() {
   const conf = path.join(dir, 'sdr-nanny.conf');
   fs.writeFileSync(conf, '');
   const flexPort = await freePort();
-  const child = spawn(binary, ['-sim', '-no-browser', '-config', conf, '-ip', '127.0.0.1',
+  const child = spawn(binary, ['-sim', '-config', conf, '-ip', '127.0.0.1',
     '-port', String(flexPort), '-web', '127.0.0.1:0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   const exited = new Promise((resolve) => child.once('exit', resolve));

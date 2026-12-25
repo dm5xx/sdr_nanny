@@ -5,3 +5,4 @@ __pycache__/
 web-tests/node_modules/
 web-tests/test-results/
 web-tests/.bin/
+app/build/

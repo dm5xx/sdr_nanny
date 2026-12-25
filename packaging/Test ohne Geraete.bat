@@ -1,4 +1,3 @@
 @echo off
 cd /d "%~dp0"
-sdr-nanny.exe -sim
-pause
+start "" sdr-nanny.exe -sim

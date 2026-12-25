@@ -212,6 +212,13 @@ type Info struct {
 	Sources         []SourceInfo
 	TRX             []TRXInfo
 	Clients, Slices []string
+	Detail          []SliceInfo `json:"-"` // Slices for the window, not part of the web API
+}
+
+type SliceInfo struct {
+	Letter, Mode, Source string
+	Freq, DBm            float64
+	TX                   string // the transmitter behind it, if it carries the TX
 }
 
 type SourceInfo struct {
@@ -259,6 +266,11 @@ func (s *Server) Info() Info {
 			if l.tx {
 				t = "  sendet über " + l.trx.name()
 			}
+			d := SliceInfo{Letter: l.letter(), Mode: l.p.Mode, Source: l.src.Name, Freq: l.p.Freq, DBm: l.rx.SMeter()}
+			if l.tx {
+				d.TX = l.trx.name()
+			}
+			i.Detail = append(i.Detail, d)
 			i.Slices = append(i.Slices, fmt.Sprintf("%s  %.6f MHz  %s  %s  %.0f dBm%s", l.letter(), l.p.Freq/1e6, l.p.Mode, l.src.Name, l.rx.SMeter(), t))
 		}
 	}
