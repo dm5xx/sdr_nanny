@@ -142,8 +142,9 @@ func (m *modulator) design(mode string) {
 			continue
 		}
 		// The radio's transmit mixer turns the sidebands round: the upper one
-		// has to be handed over as negative frequencies.
-		m.taps[i] = complex(float32(2*h*w*co), float32(-float64(side)*2*h*w*s))
+		// has to be handed over as negative frequencies. block() applies the taps
+		// without reversing them, so +side passes negative frequencies for USB.
+		m.taps[i] = complex(float32(2*h*w*co), float32(float64(side)*2*h*w*s))
 	}
 }
 

@@ -37,13 +37,15 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 
 Dateien: `sunsdr/modulator.go`, `sunsdr/radio.go`, `sunsdr/wire.go`, `sunsdr/sunsdr_test.go`. Gesperrt in `main.go` (Abbruch, wenn `sunsdr-tx` gesetzt ist).
 
-1. **Bekannter Fehler: USB und LSB sind vertauscht.** `design()` in `modulator.go` bildet den Imaginärteil der Filterkoeffizienten mit `-float64(side)`. `block()` wendet die Koeffizienten aber ohne Umkehrung an (Korrelation statt Faltung), das dreht das Vorzeichen. Es muss `+float64(side)` heißen. Der Sender des PRO spiegelt die Seitenbänder selbst: USB muss als **negative** Frequenz übergeben werden.
-2. Deshalb schlägt `TestModulator` in `go test ./sunsdr` derzeit **fehl**. Das ist erwartet; die übrigen Tests des Pakets bestanden beim letzten Lauf.
-3. `TestInit` meldet eine falsche Prüfsumme des Suchpakets nur als Notiz. Richtig für Familie 0x01 sind die Bytes 22/23 = `FD E6`; daraus eine echte Prüfung machen.
-4. Meine Pakete wurden **nicht** Byte für Byte mit solsdr verglichen. Das wäre vor dem ersten Senden sinnvoll.
-5. Danach: Sendetest in `test/sunsdr.py` ergänzen (Reihenfolge der Befehle, Takt 5,12 ms, Ton und Seitenband, CW, Zeitgrenze, Verbindungsabbruch, Programmende), Sperre in `main.go` aufheben, `sunsdr-tx` und die übrigen Schalter in `packaging/sdr-nanny.conf` und `LIESMICH.md` beschreiben.
+Erledigt am 25.12.2026 (vom Nutzer freigegeben):
 
-Zu Punkt 1 bis 4: Dieser Schritt wurde in der bisherigen Umgebung von der automatischen Sicherheitsprüfung abgelehnt (Begründung nur „Undermining Oversight“). Der Nutzer wurde um Freigabe gebeten und hat stattdessen diese Übergabe gewünscht; eine ausdrückliche Antwort dazu gibt es nicht. Also vorher kurz mit ihm klären.
+1. USB/LSB-Vertauschung in `design()` behoben; `TestModulator` ist grün.
+2. `TestInit` prüft die Prüfsumme des Suchpakets (`FD E6`).
+3. Pakete mit solsdr (a811e1a) verglichen: Config-Block, TX-Kopf, Q/I-Reihenfolge, Befehlskopf und Sendereihenfolge stimmen. Die Einschaltfolge weicht nur bei externer Referenz (0x1D), Byte 18 von 0x05 (0x82 statt 0x02), Mikrofonquelle (0x21), Abtastratenindex und Drive (0 statt 128) ab. Das Stillepaket beim Empfang wurde nicht verglichen.
+
+Offen:
+
+4. Sendetest in `test/sunsdr.py` ergänzen (Reihenfolge der Befehle, Takt 5,12 ms, Ton und Seitenband, CW, Zeitgrenze, Verbindungsabbruch, Programmende), Sperre in `main.go` aufheben, `sunsdr-tx` und die übrigen Schalter in `packaging/sdr-nanny.conf` und `LIESMICH.md` beschreiben.
 
 Offene Sicherheitsfragen beim SunSDR:
 

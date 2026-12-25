@@ -21,8 +21,8 @@ func TestInit(t *testing.T) {
 	if s[2] != 1 || s[54] != 1 || s[56] != 3 || s[58] != 3 || s[18] != 0x14 || s[46] != 0x14 {
 		t.Errorf("% x", s)
 	}
-	if b := probe(magicPRO); b[22] != 0xFE || b[23] != 0xE5-1 && b[23] != 0xE5 {
-		t.Logf("Prüfsumme % x", b)
+	if b := probe(magicPRO); b[22] != 0xFD || b[23] != 0xE6 {
+		t.Errorf("Prüfsumme des Suchpakets: % x", b)
 	}
 }
 
