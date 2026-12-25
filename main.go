@@ -135,10 +135,10 @@ func main() {
 		Announce:  strings.Split(*announce, ","),
 		MaxSlices: min(max(*nsl, 1), 8),
 	}
-	if *sunTX {
-		fatal(errors.New("sunsdr-tx: Senden über den SunSDR2 PRO ist in dieser Version noch gesperrt"))
+	if *sunTX && *sun == "" {
+		fatal(errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts"))
 	}
-	if *txOn || *sunTX && *sun != "" {
+	if *txOn || *sunTX {
 		cfg.Model = "FLEX-6700"
 	}
 	log.Printf("SDR-Nanny %s", build)

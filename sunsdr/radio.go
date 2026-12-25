@@ -270,10 +270,16 @@ func (r *Radio) find(stop <-chan struct{}) (net.IP, error) {
 type link struct {
 	ctrl, data *net.UDPConn
 	to, dto    *net.UDPAddr
+	odd        bool // an answer to another command has been reported
 }
 
-// do sends a command and waits for the radio to acknowledge it.
-func (l *link) do(p []byte) bool {
+// do sends a command and waits for the radio to answer.
+func (l *link) do(p []byte) bool { return l.ask(p, false) }
+
+// confirm is do for keying: only an answer with the command's own code counts.
+func (l *link) confirm(p []byte) bool { return l.ask(p, true) }
+
+func (l *link) ask(p []byte, strict bool) bool {
 	var b [1500]byte
 	l.ctrl.SetReadDeadline(time.Now().Add(-time.Second)) // forget late answers
 	for {
@@ -288,8 +294,15 @@ func (l *link) do(p []byte) bool {
 		if err != nil {
 			return false
 		}
-		if n >= 4 && from.IP.Equal(l.to.IP) {
+		if n < 4 || !from.IP.Equal(l.to.IP) {
+			continue
+		}
+		if !strict || b[2] == p[2] {
 			return true
+		}
+		if !l.odd {
+			l.odd = true
+			log.Printf("[sunsdr] unerwartete Antwort auf Befehl %02x: % x", p[2], b[:min(n, 32)])
 		}
 	}
 }
@@ -393,7 +406,7 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			r.mod.start()
 			txQuit, txDone = make(chan struct{}), make(chan struct{})
 			go func(q, done chan struct{}) { r.transmit(l, feed, q); close(done) }(txQuit, txDone)
-			ok := l.do(u32(opMOX, 1))
+			ok := l.confirm(u32(opMOX, 1))
 			keyedAt = time.Now()
 			if !ok {
 				endTX()
@@ -447,14 +460,17 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 	}
 }
 
-// unkey repeats "receive" until the radio has confirmed it.
+// unkey repeats "receive" until the radio has confirmed it twice: the first
+// answer may be a late one to the command that keyed it.
 func (r *Radio) unkey(l *link) bool {
-	ok := false
-	for i := 0; i < 8 && !ok; i++ {
-		ok = l.do(u32(opMOX, 0))
+	n := 0
+	for i := 0; i < 8 && n < 2; i++ {
+		if l.confirm(u32(opMOX, 0)) {
+			n++
+		}
 	}
 	l.do(config(false))
-	return ok
+	return n == 2
 }
 
 // receive takes the radio's packets and answers each with silence, without

@@ -7,7 +7,7 @@ Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio n
 | RX888 mk2 | RX-Antenne „RX888“, ganze Kurzwelle auf einmal |
 | SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
 | FTDX10 | TX-Antenne „FTDX10“ |
-| SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; Senden folgt |
+| SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; TX-Antenne „SUNSDR“ |
 
 Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster. Schaltest du ein Gerät aus, verschwindet seine Antenne und die Slices weichen auf die andere aus; kommt es wieder, kehren sie zurück.
 
@@ -54,6 +54,19 @@ Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt auf der Statusse
 
 Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
 
+## Senden mit dem SunSDR2 PRO
+
+**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Ab Werk ist es gesperrt; `sunsdr-tx = true` und ein Neustart schalten es frei. Danach gehen SSB, AM, FM, Digimodes und CW wie beim FTDX10, ohne Soundkarte und ohne Einstellungen am Gerät. Der SunSDR sendet auf dem Slice, der in AetherSDR das TX trägt, wenn dort die TX-Antenne „SUNSDR“ gewählt ist.
+
+Vor dem ersten Senden:
+
+- **Nur an der Dummy-Load** anfangen, mit kleiner Leistung und dem Netzschalter in Reichweite. Ob das Gerät von selbst auf Empfang geht, wenn der PC beim Senden abstürzt oder das Netzwerk ausfällt, ist unbekannt.
+- **Endstufe abstecken:** Beim Senden schaltet immer auch der PTT-Ausgang auf der Rückseite.
+- **Bandgrenzen selbst einhalten:** Weder das Gerät noch SDR-Nanny verhindert das Senden außerhalb der Amateurbänder.
+- RX888 und SDRplay müssen auch hier beim Senden sicher abgetrennt sein.
+
+Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W auf 160 m bis 17 W auf 10 m), `sunsdr-power` gilt nur beim Start. Eine neue Frequenz gilt erst ab dem nächsten Tastendruck. Auf Empfang schaltet das Programm nach `sunsdr-tx-limit` Sekunden, wenn AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Meldet es „bestätigt das Ende der Sendung nicht“, sofort am Gerät nachsehen.
+
 ## Mit anderen Empfängern mischen
 
 - **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners, Port 8073). Darüber kommt nur der RX888, mit 12 kHz Audio-Abtastrate.
@@ -77,13 +90,12 @@ Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-lim
 
 ## Was nicht geht
 
-- Senden mit dem SunSDR2 PRO (noch gesperrt).
 - TUNE aus AetherSDR, die Sende-Messwerte (Leistung, SWR, ALC) und der Antennentuner.
 - **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.
 
-**Stand der Prüfung:** Alles ist gegen nachgebaute Geräte und einen nachgebauten AetherSDR-Client geprüft, noch nichts an echten Geräten.
+**Stand der Prüfung:** Alles ist gegen nachgebaute Geräte und einen nachgebauten AetherSDR-Client geprüft, noch nichts an echten Geräten. Nur OpenWebRX lief schon mit echten Servern im Internet.
 
 ## Selbst übersetzen
 
@@ -95,6 +107,6 @@ go build -o sdr-nanny.exe .
 go test ./...
 ```
 
-Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` (SunSDR2 PRO, Empfang), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.
+Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` und `sunsdr_tx.py` (SunSDR2 PRO, Empfang und Senden), `owrx.py` (braucht die Adresse eines echten OpenWebRX-Servers), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.
 
 Lizenz: GPL-3.0-or-later, Quellen und Urheber in NOTICE.md.

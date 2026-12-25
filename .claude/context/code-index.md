@@ -219,7 +219,7 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 - funcs: New, front, drive
 - Radio: say, kick, State, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Hints, Write, Reset, Run, find, session, unkey, receive, transmit
 - leveller: see
-- link: do, tune
+- link: do, confirm, ask, tune
 
 ### sunsdr/sock_other.go
 - funcs: listen

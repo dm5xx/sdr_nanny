@@ -14,7 +14,7 @@ class Sun:
     def __init__(s):
         s.c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.c.bind((ME, 50001))
         s.d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.d.bind((ME, 50002)); s.d.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
-        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False
+        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.when = []; s.iq = []
         for t in (s.ctl, s.rx, s.tx): threading.Thread(target=t, daemon=True).start()
     def ctl(s):
         while True:
@@ -27,23 +27,24 @@ class Sun:
                 continue
             if a[1] != 50001: s.wrongport += 1; continue
             op, n = b[2], struct.unpack("<H", b[4:6])[0]; assert len(b) == 18 + n and b[10] == 1
-            if op != 0x18: s.log.append((op, b[18:]))
+            if op != 0x18: s.log.append((op, b[18:])); s.when.append(time.time())
             if op == 1: s.on = b[54] == 1 and b[56] == 3 and b[58] == 3 and b[18] == 0x14; s.alive = time.time()
             if op == 2: s.on = False
             if op == 9: s.f = struct.unpack("<Q", b[18:])[0] / 10
             if op == 5: s.att = b[18]
-            if op == 6: s.mox += b[18]
-            s.c.sendto(b[:18], a)
+            if op == 6: s.mox += b[18]; s.keyed = b[18] == 1; s.alive = time.time()
+            if op in s.odd: b = b[:2] + b"\x18" + b[3:]   # an answer that belongs to another command
+            if op not in s.mute: s.c.sendto(b[:18], a)
     def rx(s):
         while True:
             b, a = s.d.recvfrom(2000)
             if len(b) == 1210 and b[2] == 0xFE and not any(b[10:]): s.hush += 1; s.alive = time.time()
-            elif b[2] == 0xFD: s.txiq += 1
+            elif b[2] == 0xFD: s.txiq += 1; s.iq.append((time.time(), s.keyed, b))
     def tx(s):
         seq = 0; n = 0; t = time.time(); rng = np.random.default_rng(1); N = 200 * 32
         while True:
             t += N / RATE; time.sleep(max(0, t - time.time()))
-            if not s.on or s.dead or time.time() - s.alive > 2: s.alive = min(s.alive, time.time()); n += N; continue
+            if not s.on or s.dead or s.keyed or time.time() - s.alive > 2: s.alive = min(s.alive, time.time()); n += N; continue
             k = np.arange(n, n + N) / RATE; n += N; att = {0x80: -20, 0x81: -10, 0x82: 0, 0x83: 10}[s.att]
             z = (rng.normal(size=N) + 1j * rng.normal(size=N)) * 10 ** ((-120 - 19 + att) / 20) * np.sqrt(RATE / 2800 / 2)
             for mhz, dbm in s.SIG:
@@ -55,6 +56,7 @@ class Sun:
                 s.d.sendto(b"\x01\xff\xfe\xff\xb0\x04" + struct.pack("<H", seq & 0xffff) + b"\x01\x00" + r.tobytes(), (HOST, 50002)); seq += 1; s.sent += 1
             if n % (N * 25) == 0: s.d.sendto(b"\x01\xff\x00\x1f" + bytes(10) + struct.pack("<HHf", 110, 136, 41) + bytes(12), (HOST, 50002))
 
+# sunsdr_tx.py uses everything above this line
 s = Sun()
 p = subprocess.Popen([BIN, "-ip", HOST, "-web", "127.0.0.1:8073", "-no-browser", "-rx888=false", "-sunsdr", ME], stderr=subprocess.PIPE, text=True)
 lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start(); time.sleep(4)

@@ -27,15 +27,15 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
 | RSPduo/RSP1/1A/1B | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
-| **SunSDR2 PRO, Senden** | **geschrieben, fehlerhaft, gesperrt** | siehe Abschnitt 3 |
-| OpenWebRX als Web-888 | fertig | nachgebauter Server |
+| SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
+| OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
 | Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
 
 **Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR oder überhaupt unter Windows.** Der erste Schritt unter Windows ist deshalb: starten und schauen, was bricht.
 
-## 3. Hier geht es weiter: SunSDR senden
+## 3. SunSDR senden
 
-Dateien: `sunsdr/modulator.go`, `sunsdr/radio.go`, `sunsdr/wire.go`, `sunsdr/sunsdr_test.go`. Gesperrt in `main.go` (Abbruch, wenn `sunsdr-tx` gesetzt ist).
+Dateien: `sunsdr/modulator.go`, `sunsdr/radio.go`, `sunsdr/wire.go`, `sunsdr/sunsdr_test.go`. Freigabe durch den Nutzer mit `sunsdr-tx = true`, ab Werk aus.
 
 Erledigt am 25.12.2026 (vom Nutzer freigegeben):
 
@@ -43,22 +43,22 @@ Erledigt am 25.12.2026 (vom Nutzer freigegeben):
 2. `TestInit` prüft die Prüfsumme des Suchpakets (`FD E6`).
 3. Pakete mit solsdr (a811e1a) verglichen: Config-Block, TX-Kopf, Q/I-Reihenfolge, Befehlskopf und Sendereihenfolge stimmen. Die Einschaltfolge weicht nur bei externer Referenz (0x1D), Byte 18 von 0x05 (0x82 statt 0x02), Mikrofonquelle (0x21), Abtastratenindex und Drive (0 statt 128) ab. Das Stillepaket beim Empfang wurde nicht verglichen.
 
-Offen:
+4. Sendetest `test/sunsdr_tx.py` (Reihenfolge der Befehle, Takt, Ton und Seitenband, CW, Zeitgrenze, falsche und fehlende Bestätigung, Verbindungsabbruch, Programmende), Sperre in `main.go` aufgehoben, Schalter beschrieben.
+5. Für MOX zählt nur noch eine Antwort mit dem Befehlscode von MOX; Empfang muss zweimal bestätigt sein. **Angenommen, nicht belegt:** dass das echte Gerät den Code in Byte 2 wiederholt (solsdr und ArtemisSDR prüfen es nicht, nur solsdrs Nachbau tut es). Wenn nicht, bricht jedes Senden sofort ab und das Protokoll zeigt „unerwartete Antwort auf Befehl 06“ mit den Bytes; dann `confirm` anpassen.
 
-4. Sendetest in `test/sunsdr.py` ergänzen (Reihenfolge der Befehle, Takt 5,12 ms, Ton und Seitenband, CW, Zeitgrenze, Verbindungsabbruch, Programmende), Sperre in `main.go` aufheben, `sunsdr-tx` und die übrigen Schalter in `packaging/sdr-nanny.conf` und `LIESMICH.md` beschreiben.
+Offen: der erste Versuch am echten Gerät, an der Dummy-Load.
 
 Offene Sicherheitsfragen beim SunSDR:
 
 - Unbekannt ist, ob das Gerät von selbst auf Empfang geht, wenn der PC beim Senden abstürzt. Dem Nutzer vor dem ersten Senden sagen; erste Versuche nur an der Dummy-Load und mit Griff zum Netzschalter.
 - PTT schaltet immer auch den PA-Ausgang auf der Rückseite. Eine angeschlossene Endstufe wird mitgetastet.
 - Das Gerät sendet laut solsdr auch außerhalb der Amateurbänder, es gibt keine Sperre im Gerät.
-- `link.do()` nimmt jede Antwort des Geräts als Bestätigung, ohne den Befehl zu vergleichen. Für MOX wäre eine genauere Prüfung besser.
 - Leistung ist in Prozent, umgerechnet mit `255·√(p/100)`. Voller Ausschlag sind laut solsdr etwa 6,5 W auf 160 m bis 17 W auf 10 m.
 
 ## 4. Weitere offene Punkte
 
 - **CW-Takt unter Last:** Im Test wurden Zeichen bei ausgelastetem Rechner um 10 bis 35 ms ungleichmäßig, auch schon in 2.0. Idee: Goroutine in `flex/cw.go` (`keyer.run`) an einen Thread mit hoher Priorität binden.
-- `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Audio-Aussetzer, Pegel des RX888). Auf einem ruhigen Rechner bestand es mehrfach hintereinander.
+- `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Pegel des RX888). Die Audio-Aussetzer kamen vom simulierten SDRplay, der fast 90 % der Echtzeit brauchte (behoben am 25.12.2026). Mit echten Geräten kann derselbe Effekt auftreten, wenn der zweite Empfänger mehr als etwa 32 ms zu spät liefert (`slack` in `flex/source.go`).
 - TUNE, Sende-Messwerte (Leistung, SWR, ALC) und Tuner fehlen. Der FTDX10 liefert Messwerte über `RM`: 4 = ALC, 5 = PO, 6 = SWR. Der SunSDR liefert nur eine ungeeichte Vorwärtsleistung.
 - WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
 
@@ -148,6 +148,8 @@ python3 test/ftdx10.py ./sdr-nanny
 python3 test/mic.py    ./sdr-nanny
 python3 test/nanny.py  ./sdr-nanny
 python3 test/sunsdr.py ./sdr-nanny
+python3 test/sunsdr_tx.py ./sdr-nanny
+python3 test/owrx.py  ./sdr-nanny http://server:8073   # echter Server, z. B. von receiverbook.de
 ./sdr-nanny -sim -no-browser &     # für die beiden folgenden, 30 s warten
 python3 test/client.py; python3 test/kiwi.py
 ```

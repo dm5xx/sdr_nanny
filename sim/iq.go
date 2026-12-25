@@ -27,6 +27,12 @@ func (s *IQ) Run(sink func(i, q []int16), onState func(bool), stop <-chan struct
 	for i := range noise {
 		noise[i] = float32(rand.NormFloat64() * amp(-120) * math.Sqrt(s.Rate/2800) / math.Sqrt2)
 	}
+	// Drawing a random number for every sample cost a third of the real time and made
+	// the stream late, which was heard as gaps.
+	dither := make([]float32, 1<<20)
+	for i := range dither {
+		dither[i] = rand.Float32()
+	}
 	i16, q16 := make([]int16, n), make([]int16, n)
 	fi, fq := make([]float32, n), make([]float32, n)
 	onState(true)
@@ -54,9 +60,11 @@ func (s *IQ) Run(sink func(i, q []int16), onState func(bool), stop <-chan struct
 			}
 		}
 		g := float32(math.Pow(10, s.NetGain()/20))
+		at := rand.Intn(1<<20 - 2*n)
+		di, dq := dither[at:at+n], dither[at+n:at+2*n]
 		for k := range fi {
-			i16[k] = int16(min(max(math.Floor(float64(fi[k]*g+rand.Float32())), -32768), 32767))
-			q16[k] = int16(min(max(math.Floor(float64(fq[k]*g+rand.Float32())), -32768), 32767))
+			i16[k] = int16(min(max(math.Floor(float64(fi[k]*g+di[k])), -32768), 32767))
+			q16[k] = int16(min(max(math.Floor(float64(fq[k]*g+dq[k])), -32768), 32767))
 		}
 		sink(i16, q16)
 		d := time.Until(start.Add(time.Duration(float64(pos+n) / s.Rate * 1e9)))
