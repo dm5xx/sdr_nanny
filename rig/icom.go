@@ -24,12 +24,15 @@ type IcomModel struct {
 	modData   int // modulation input of the data mode
 	modUSB    byte
 	timeOut   int  // time-out timer, 0 = off
+	usbIF     int  // what the USB sound card sends: 0 audio, 1 IF
+	usbAF     int  // level of that audio
+	scope     int  // points of a spectrum line, 0 = none over CI-V
 	HasUSBKey bool // the CAT port has a line for CW
 }
 
 var IcomModels = []IcomModel{
-	{Name: "IC7300", Addr: 0x94, MaxHz: 74.8e6, usbSend: 78, usbKey: 79, modOff: 66, modData: 67, modUSB: 3, timeOut: 29, HasUSBKey: true},
-	{Name: "IC7851", Addr: 0x8E, MaxHz: 60e6, usbSend: 160, usbKey: 161, modOff: 63, modData: 64, modUSB: 8, timeOut: 111, HasUSBKey: true},
+	{Name: "IC7300", Addr: 0x94, MaxHz: 74.8e6, usbSend: 78, usbKey: 79, modOff: 66, modData: 67, modUSB: 3, timeOut: 29, usbIF: 59, usbAF: 60, scope: 475, HasUSBKey: true},
+	{Name: "IC7851", Addr: 0x8E, MaxHz: 60e6, usbSend: 160, usbKey: 161, modOff: 63, modData: 64, modUSB: 8, timeOut: 111, usbIF: 50, usbAF: 52, scope: 689, HasUSBKey: true},
 	{Name: "IC7800", Addr: 0x6A, MaxHz: 60e6},
 }
 
@@ -110,26 +113,28 @@ type Icom struct {
 	WantUSB bool          // the audio goes to the radio's USB sound card
 	Changed func(hz float64, mode string)
 	Keyed   func(on bool)
+	RX      *IcomRX // see Receive; nil = transmit only
 
-	mu       sync.Mutex
-	wantHz   float64 // 0 = nothing to send
-	wantMode string
-	wantPwr  int // percent, 0 = nothing to send
-	key      bool
-	keyGen   int // counts key requests
-	online   bool
-	tx       bool
-	hz       float64
-	mode     string
-	pwr      int
-	hints    []string
-	goalHz   float64 // where the slice is: the only place to transmit
-	goalMode string
-	blocks   []string // why the radio would transmit elsewhere
-	noSplit  bool     // the radio does not tell whether split is on
-	cwErr    string
-	wake     chan struct{}
-	open     func(string, int) (civPort, error)
+	mu        sync.Mutex
+	wantHz    float64 // 0 = nothing to send
+	wantMode  string
+	wantPwr   int // percent, 0 = nothing to send
+	key       bool
+	keyGen    int // counts key requests
+	online    bool
+	tx        bool
+	hz        float64
+	mode      string
+	pwr       int
+	hints     []string
+	goalHz    float64 // where the slice is: the only place to transmit
+	goalMode  string
+	blocks    []string // why the radio would transmit elsewhere
+	noSplit   bool     // the radio does not tell whether split is on
+	cwErr     string
+	scopeHint string
+	wake      chan struct{}
+	open      func(string, int) (civPort, error)
 
 	kmu  sync.Mutex
 	line keyLine
@@ -225,6 +230,9 @@ func (r *Icom) Hints() []string {
 	for _, t := range r.blocks {
 		h = append(h, t+" – Senden ist gesperrt, weil das Gerät auf einer anderen Frequenz senden würde als der Slice")
 	}
+	if r.scopeHint != "" {
+		h = append(h, r.scopeHint)
+	}
 	if r.cwErr != "" {
 		h = append(h, "CW-Tastung nicht möglich: "+r.cwErr)
 	}
@@ -267,6 +275,9 @@ func (r *Icom) check(b *civBus) error {
 		if e != nil && !errors.Is(e, errRefused) {
 			err = e
 		}
+		if v, ok := parseCivLevel(d); e == nil && ok {
+			return v
+		}
 		if e != nil || len(d) != 1 {
 			return -1
 		}
@@ -292,6 +303,14 @@ func (r *Icom) check(b *civBus) error {
 		}
 		if item(m.timeOut) == 0 {
 			h = append(h, "Der Time-Out Timer ist aus – bitte einschalten, er beendet das Senden, wenn der PC abstürzt")
+		}
+	}
+	if r.RX != nil {
+		if item(m.usbIF) == 1 {
+			h = append(h, "Der Ausgang AF/IF zu USB steht auf IF – für den Empfangston auf AF stellen")
+		}
+		if item(m.usbAF) == 0 {
+			h = append(h, "Der AF-Ausgangspegel zu USB steht auf 0 – ohne das kein Empfangston")
 		}
 	}
 	for _, t := range h {
@@ -387,10 +406,16 @@ func (r *Icom) Run(stop <-chan struct{}) {
 			said = false
 		}
 		r.online, r.tx, r.key, r.noSplit, r.blocks = false, false, false, false, nil
-		r.wantHz, r.wantMode, r.wantPwr, r.pwr, r.hints = 0, "", 0, 0, nil
+		r.wantHz, r.wantMode, r.wantPwr, r.pwr, r.hints, r.scopeHint = 0, "", 0, 0, nil, ""
 		r.mu.Unlock()
 		if was && r.Keyed != nil {
 			r.Keyed(false)
+		}
+		if r.RX != nil {
+			r.RX.clear()
+			if r.RX.Online != nil {
+				r.RX.Online(false)
+			}
 		}
 		if err != nil && !said {
 			r.say("%v – neuer Versuch alle 3 s", err)
@@ -414,7 +439,11 @@ func (r *Icom) Run(stop <-chan struct{}) {
 }
 
 func (r *Icom) bus(p io.ReadWriter) *civBus {
-	return &civBus{p: p, addr: r.Addr, slow: 40 * 10 * time.Second / time.Duration(max(r.Baud, 300))}
+	b := &civBus{p: p, addr: r.Addr, slow: 40 * 10 * time.Second / time.Duration(max(r.Baud, 300))}
+	if r.RX != nil {
+		b.scope = r.RX.frame
+	}
+	return b
 }
 
 // unkey switches to receive and makes sure of it.
@@ -506,10 +535,14 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 		return err
 	}
 	// Whatever happens, the last thing the radio hears from us is "receive".
+	// Only when it has confirmed that, the scope output is switched off.
+	var scope scopeRun
 	defer func() {
 		if e := r.unkey(b); e != nil {
 			r.say("Empfang nicht bestätigt: %v", e)
+			return
 		}
+		scope.stop(b)
 	}()
 	r.say("verbunden an %s, CI-V-Adresse %02Xh", r.Port, r.Addr)
 	if r.owed {
@@ -593,6 +626,20 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			if pwr != 0 {
 				if err = step(b.set(append([]byte{0x14, 0x0A}, civLevel((pwr*255+50)/100)...)...), "Leistung"); err != nil {
 					return err
+				}
+			}
+			if r.RX != nil && !key {
+				old := scope.hint
+				if err = scope.tick(b, r.RX, n); err != nil {
+					return err
+				}
+				if scope.hint != old {
+					if scope.hint != "" {
+						r.say("%s", scope.hint)
+					}
+					r.mu.Lock()
+					r.scopeHint = scope.hint
+					r.mu.Unlock()
 				}
 			}
 			clear := true
@@ -686,6 +733,22 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 					r.mu.Unlock()
 				}
 			}
+			if r.RX != nil {
+				if d, err = b.ask(0x15, 0x02); fatal(err) {
+					return err
+				}
+				if v, ok := parseCivLevel(d); ok && err == nil {
+					r.RX.meter(v)
+				}
+				if n%8 == 0 {
+					if d, err = b.ask(0x14, 0x09); fatal(err) {
+						return err
+					}
+					if v, ok := parseCivLevel(d); ok && err == nil {
+						r.RX.setPitch(v)
+					}
+				}
+			}
 			r.mu.Lock()
 			if sameMode(m, r.mode) {
 				m = r.mode // keep the client's name for it
@@ -698,6 +761,9 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			}
 			r.online = true
 			r.mu.Unlock()
+			if first && r.RX != nil && r.RX.Online != nil {
+				r.RX.Online(true) // before Changed: a slice that comes back takes the radio's dial
+			}
 			if known && (first || moved) && r.Changed != nil {
 				r.Changed(hz, m)
 			}
@@ -705,11 +771,28 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 		if edge && r.Keyed != nil {
 			r.Keyed(now)
 		}
-		select {
-		case <-stop:
-			return nil
-		case <-t.C:
-		case <-r.wake:
+		if !scope.out {
+			select {
+			case <-stop:
+				return nil
+			case <-t.C:
+			case <-r.wake:
+			}
+			continue
+		}
+		for wait := true; wait; { // the scope talks all the time
+			select {
+			case <-stop:
+				return nil
+			case <-t.C:
+				wait = false
+			case <-r.wake:
+				wait = false
+			default:
+				if err = b.pump(); err != nil {
+					return err
+				}
+			}
 		}
 	}
 }

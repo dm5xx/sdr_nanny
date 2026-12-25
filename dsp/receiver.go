@@ -76,6 +76,9 @@ type Receiver struct {
 	lms    *lms
 	audio  []float32
 	ahead  []float32 // the block the AGC has measured but not yet played
+
+	direct     bool // fed by Audio
+	dbm, shift float64
 }
 
 // NewReceiver makes a slice receiver for ADC rate fs. cal holds the current
@@ -226,6 +229,9 @@ func (r *Receiver) block(p *RxParams) {
 		pw += float64(real(v)*real(v) + imag(v)*imag(v))
 	}
 	dbm := 10*math.Log10(pw/aBlock+1e-20) + math.Float64frombits(r.calDB.Load())
+	if r.direct {
+		dbm = r.dbm
+	}
 	sm := r.SMeter()
 	a := .5
 	if dbm < sm {

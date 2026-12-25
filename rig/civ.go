@@ -23,12 +23,17 @@ type civBus struct {
 	addr byte
 	buf  []byte
 	slow time.Duration // what the bytes of a question and its answer take
+
+	scope  func(data []byte) // takes what follows 27 00; may be nil
+	scoped int               // scope frames seen
 }
 
 // drain waits until the radio is quiet and forgets what it said. FB and FA do not
 // name their command: a late one would pass for the answer to the next setting.
+// Scope lines never end; quiet then means that nothing else comes.
 func (b *civBus) drain() error {
 	in := make([]byte, 256)
+	last, seen := time.Now(), b.scoped
 	for end := time.Now().Add(500*time.Millisecond + b.slow); time.Now().Before(end); {
 		n, err := b.p.Read(in)
 		if n == 0 {
@@ -38,12 +43,33 @@ func (b *civBus) drain() error {
 			}
 			return err
 		}
+		b.buf = append(b.buf, in[:n]...)
+		for b.frame() != nil {
+			last = time.Now()
+		}
+		if b.scoped-seen >= 3 && time.Since(last) > 150*time.Millisecond {
+			return nil // the buffer holds the beginning of a scope frame
+		}
 	}
 	b.buf = nil
 	return nil
 }
 
-// frame returns the next complete frame without FE FE and FD, or nil if none is buffered.
+// pump reads what the radio sends by itself, for the scope's sake.
+func (b *civBus) pump() error {
+	in := make([]byte, 256)
+	n, err := b.p.Read(in)
+	if n == 0 && err != nil && err != io.EOF {
+		return err
+	}
+	b.buf = append(b.buf, in[:n]...)
+	for b.frame() != nil {
+	}
+	return nil
+}
+
+// frame returns the next complete frame without FE FE and FD, or nil if none is
+// buffered. Scope lines go their own way.
 func (b *civBus) frame() []byte {
 	for {
 		end := bytes.IndexByte(b.buf, 0xFD)
@@ -56,7 +82,13 @@ func (b *civBus) frame() []byte {
 		f := b.buf[:end]
 		b.buf = b.buf[end+1:]
 		if i := bytes.LastIndex(f, []byte{0xFE, 0xFE}); i >= 0 && len(f)-i-2 >= 3 {
-			return bytes.Clone(f[i+2:])
+			if f = f[i+2:]; len(f) > 4 && f[1] == b.addr && f[2] == 0x27 && f[3] == 0 {
+				if b.scoped++; b.scope != nil {
+					b.scope(f[4:])
+				}
+				continue
+			}
+			return bytes.Clone(f)
 		}
 	}
 }

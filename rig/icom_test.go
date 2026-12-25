@@ -26,6 +26,13 @@ type fakeIcom struct {
 	mute          map[byte]int // commands left without an answer, and how often
 	lines         []bool
 	log           [][]byte // settings
+
+	scope     bool // the menu allows scope data
+	scopeOn   bool
+	deafScope bool // starts the output but does not say so
+	stream    bool
+	span, sm  int64
+	lineAt    time.Time
 }
 
 func (f *fakeIcom) Read(b []byte) (int, error) {
@@ -35,6 +42,7 @@ func (f *fakeIcom) Read(b []byte) (int, error) {
 			f.mu.Unlock()
 			return 0, io.ErrClosedPipe
 		}
+		f.sweep()
 		n := copy(b, f.out)
 		f.out = f.out[n:]
 		f.mu.Unlock()
@@ -100,6 +108,26 @@ func (f *fakeIcom) Write(b []byte) (int, error) {
 	case c[0] == 0x14 && c[1] == 0x0A:
 		if !get(2, civLevel(f.level)...) {
 			f.level, _ = parseCivLevel(c[2:])
+			ans(0xFB)
+		}
+	case c[0] == 0x14 && c[1] == 0x09:
+		get(2, civLevel(170)...) // 700 Hz
+	case c[0] == 0x15 && c[1] == 0x02:
+		get(2, civLevel(int(f.sm))...)
+	case c[0] == 0x27 && c[1] == 0x10:
+		if !get(2, b2b(f.scopeOn)) {
+			f.scopeOn = c[2] == 1
+			ans(0xFB)
+		}
+	case c[0] == 0x27 && c[1] == 0x11 && f.scope:
+		if !get(2, b2b(f.stream)) {
+			if f.stream = c[2] == 1; !f.stream || !f.deafScope {
+				ans(0xFB)
+			}
+		}
+	case c[0] == 0x27 && c[1] == 0x15:
+		if !get(3, append([]byte{0}, civFreq(f.span)...)...) {
+			f.span, _ = parseCivFreq(c[3:])
 			ans(0xFB)
 		}
 	case c[0] == 0x1A && c[1] == 0x06:

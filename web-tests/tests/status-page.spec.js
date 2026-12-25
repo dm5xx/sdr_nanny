@@ -56,6 +56,19 @@ test('warns when the converter overloads', async ({ page, nanny }) => {
   await expect(card(page).locator('.hi')).toContainText('übersteuert');
 });
 
+test('a transceiver used as receiver has no converter and no gain', async ({ page, nanny }) => {
+  await patchInfo(page, (i) => {
+    i.Sources.push({ Name: 'IC7300', State: '7.100 kHz LSB', Online: true, Direct: true, Gain: 0, Lo: 0, Hi: 0, AutoGain: false, PeakDBFS: 0, Blocks: 0, Lost: 0 });
+  });
+  await page.goto(nanny.url);
+  const icom = page.locator('#src section', { hasText: 'IC7300' });
+  await expect(icom.locator('.st')).toHaveText('7.100 kHz LSB');
+  await expect(icom.locator('.hi')).toContainText('am Gerät einstellen');
+  await expect(icom.locator('.ga')).toBeHidden();
+  await expect(icom.locator('.pk')).toBeHidden();
+  await expect(card(page).locator('.ga')).toBeVisible();
+});
+
 test('transceivers show their state, the lock and hints as text', async ({ page, nanny }) => {
   await patchInfo(page, (i) => {
     i.TRX = [{ Name: 'FTDX10', State: '14.074 MHz <b>x</b>', Mic: 'Mikrofon bereit', TX: false, Online: true, Hints: ['Menü prüfen'] }];

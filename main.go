@@ -91,7 +91,7 @@ func main() {
 	sunTrim := fs.Float64("sunsdr-trim", 0, "Pegelkorrektur des SunSDR in dB")
 	sunRef := fs.Bool("sunsdr-extref", false, "externe 10-MHz-Referenz benutzen (muss angeschlossen sein)")
 
-	sounds := fs.Bool("list-audio", false, "Wiedergabegeräte anzeigen und beenden")
+	sounds := fs.Bool("list-audio", false, "Wiedergabe- und Aufnahmegeräte anzeigen und beenden")
 	workers := fs.Int("workers", 0, "Rechen-Threads für die FFT (0 = automatisch)")
 	simulate := fs.Bool("sim", false, "Empfänger durch künstliche Signale ersetzen")
 	bench := fs.Bool("bench", false, "messen, ob der Rechner schnell genug ist, und beenden")
@@ -106,8 +106,13 @@ func main() {
 		return
 	}
 	if *sounds {
+		fmt.Println("Wiedergabe (…-audio):")
 		for _, n := range sound.Names() {
-			fmt.Println(n)
+			fmt.Println("  " + n)
+		}
+		fmt.Println("Aufnahme (ic…-rx):")
+		for _, n := range sound.InNames() {
+			fmt.Println("  " + n)
 		}
 		return
 	}
@@ -124,8 +129,12 @@ func main() {
 		runBench(rate, *workers)
 		return
 	}
-	if !*useRX && *rsp == "" && *sun == "" {
-		fatal(errors.New("kein Empfänger eingestellt: rx888, sdrplay oder sunsdr einschalten"))
+	icomRX := false
+	for i := range icoms {
+		icomRX = icomRX || *icoms[i].rx != ""
+	}
+	if !*useRX && *rsp == "" && *sun == "" && !icomRX {
+		fatal(errors.New("kein Empfänger eingestellt: rx888, sdrplay, sunsdr oder den Empfang eines Icom (z. B. ic7300-rx) einschalten"))
 	}
 	if (*micOut != "" || *cwPort != "" || *txOn) && *ftdx == "" {
 		fatal(errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…"))

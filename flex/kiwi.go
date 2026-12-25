@@ -425,7 +425,7 @@ func (s *Server) kiwiWaterfall(c *wsConn) {
 // of shortwave at once.
 func (s *Server) hf() *Source {
 	for _, r := range s.sources {
-		if r.tuner == nil {
+		if r.tuner == nil && r.direct == nil {
 			return r
 		}
 	}

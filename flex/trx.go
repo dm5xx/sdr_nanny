@@ -26,8 +26,9 @@ type TRX struct {
 	s   *Server
 	rig Rig
 	mic *txAudio
-	up  bool // guarded by Server.mu
-	pwr int  // last reported
+	up  bool   // guarded by Server.mu
+	pwr int    // last reported
+	led *slice // the slice the radio follows, guarded by Server.mu
 }
 
 // AddTRX attaches a transceiver before Run. The rig has to call Changed and Keyed.
@@ -59,6 +60,33 @@ func (s *Server) txTRX() *TRX {
 		return l.trx
 	}
 	return nil
+}
+
+// leader is the slice a transceiver follows: the transmit slice if it transmits
+// there, else one that listens to its receiver, the active one first.
+func (s *Server) leader(t *TRX) *slice {
+	if l := s.txSlice(); l != nil && l.trx == t {
+		return l
+	}
+	var best *slice
+	for _, l := range s.slices {
+		if l.src.trx != t {
+			continue
+		}
+		rank := func(o *slice) int {
+			switch {
+			case o.active:
+				return 0
+			case o == t.led:
+				return 1
+			}
+			return 2
+		}
+		if best == nil || rank(l) < rank(best) || rank(l) == rank(best) && l.id < best.id {
+			best = l
+		}
+	}
+	return best
 }
 
 func (s *Server) canTX() bool {
@@ -149,8 +177,8 @@ func (t *TRX) Changed(hz float64, mode string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t.arrive()
-	l := s.txSlice()
-	if l == nil || l.trx != t || s.txOn.Load() {
+	l := s.leader(t)
+	if l == nil || s.txOn.Load() {
 		return
 	}
 	if mode == "AM" && l.p.Mode == "SAM" {
@@ -262,6 +290,11 @@ func (s *Server) tickTRX() {
 			}
 			s.interlocks()
 			s.tellAntennas()
+		}
+		if l := s.leader(t); l != t.led {
+			if t.led = l; l != nil && t.up {
+				l.apply()
+			}
 		}
 		if p := t.rig.Power(); p != t.pwr {
 			t.pwr = p

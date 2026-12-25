@@ -21,6 +21,12 @@ Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so 
 ### web.go
 - funcs: serveWeb, serveOWRX
 
+### dsp/audio.go
+- types: Halver
+- funcs: heard
+- Halver: Run
+- Receiver: Audio
+
 ### dsp/bench.go
 - funcs: SelfTest, fftOK, Bench
 
@@ -62,6 +68,11 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - funcs: logf, newKeyer
 - keyer: kick, flush, reset, send, erase, edge, run, current, busy, end, pending, drop, shift, firstAt, wait, pause, setWPM, setHang
 - session: cwx, cwStatus, cwCmd
+
+### flex/direct.go
+- types: Direct
+- Server: AddDirect
+- Source: Audio, RunAudio
 
 ### flex/kiwi.go
 - types: kiwiState, halfBand
@@ -114,7 +125,7 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 
 ### flex/trx.go
 - types: Rig, TRX
-- Server: AddTRX, txSlice, txTRX, canTX, hasMic, defaultTRX, txAntennas, interlocks, key, unkey, release, cwMode, tickTRX
+- Server: AddTRX, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, key, unkey, release, cwMode, tickTRX
 - TRX: SetRig, SetMic, name, Ready, arrive, Changed, Keyed
 
 ### flex/txaudio.go
@@ -134,7 +145,7 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 ### rig/civ.go
 - types: civBus
 - funcs: civFreq, parseCivFreq, civLevel, parseCivLevel
-- civBus: drain, frame, do, ask, set
+- civBus: drain, pump, frame, do, ask, set
 
 ### rig/ftdx10.go
 Package rig drives a transceiver that follows the transmit slice.
@@ -147,6 +158,12 @@ Package rig drives a transceiver that follows the transmit slice.
 - funcs: sameMode, guards, hasData
 - guard: ask
 - Icom: say, kick, Follow, PTT, Key, Power, SetPower, Hints, Online, Dial, State, check, openLine, closeLine, Run, bus, unkey, poll, setMode, inPlace, session
+
+### rig/scope.go
+- types: IcomRX, scopeRun
+- Icom: Receive
+- IcomRX: SetGain, NetGain, GainRange, State, MaxHz, FullScaleDBm, Level, Pitch, meter, setPitch, frame, Spectrum, want, clear
+- scopeRun: tick, stop
 
 ### rig/serial_linux.go
 - types: keyFile, ttyCIV, modemLine
@@ -210,8 +227,22 @@ Package sim generates a plausible shortwave spectrum in place of the RX888, so t
 ### sound/flag_windows.go
 - funcs: loadFlag
 
+### sound/in.go
+- types: In, recorder
+- In: State, say, Run
+
+### sound/in_other.go
+- types: source
+- funcs: openRecorder
+- source: Record, Close
+
+### sound/in_windows.go
+- types: inCaps, waveIn
+- funcs: InNames, openRecorder
+- waveIn: Record, Close
+
 ### sound/names_other.go
-- funcs: Names
+- funcs: Names, InNames
 
 ### sound/out_other.go
 - types: file
@@ -256,12 +287,15 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - funcs: unhex, initSequence, config, command, u32, freq, probe, wakeUp, i24, putI24, iqHeader
 
 ## Tests
+- dsp/audio_test.go
 - dsp/channel_test.go
 - dsp/fft_test.go
 - dsp/receiver_test.go
+- flex/direct_test.go
 - flex/owrx_test.go
 - flex/server_test.go
 - rig/icom_test.go
+- rig/scope_test.go
 - rx888/rx888_test.go
 - sdrplay/sdrplay_test.go
 - sunsdr/sunsdr_test.go

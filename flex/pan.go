@@ -88,7 +88,9 @@ func (s *Server) panLoop(p *pan) {
 			px, wp = make([]uint16, w), make([]int16, w)
 			wfN = 0
 		}
-		if span <= dsp.MaxZoomSpan(src.FS) {
+		if src.direct != nil {
+			src.direct.Spectrum(c, span, db)
+		} else if span <= dsp.MaxZoomSpan(src.FS) {
 			if !zoom.Render(c-base, span, db) {
 				continue
 			}
@@ -107,6 +109,9 @@ func (s *Server) panLoop(p *pan) {
 			}
 		}
 		cal := float32(src.calDB())
+		if src.direct != nil {
+			cal = 0 // dBm already
+		}
 		if c-base != lastC || span != lastS {
 			smooth, wfN = nil, 0
 			lastC, lastS = c-base, span

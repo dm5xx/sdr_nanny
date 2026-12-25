@@ -765,7 +765,13 @@ func (l *slice) apply() {
 		g = 0
 	}
 	if l.tx && l.trx != nil {
+		l.trx.led = l // so that tickTRX notices when another one takes over
 		l.trx.rig.Follow(l.p.Freq, l.p.Mode)
+	}
+	// It may listen on one radio and transmit on another.
+	if t := l.src.trx; t != nil && !(l.tx && l.trx == t) && l.sess.s.leader(t) == l {
+		t.led = l
+		t.rig.Follow(l.p.Freq, l.p.Mode)
 	}
 	l.sess.s.audioMu.Lock()
 	l.gl = float32(g * min(1, (100-l.apan)/50))
@@ -828,8 +834,14 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		// attached it starts where the radio's dial is, not the other way round.
 		l.trx = s.defaultTRX()
 		l.tx = l.trx != nil && s.txSlice() == nil
+		dial := src.trx // also a slice that only listens to a radio nobody uses yet
 		if l.tx {
-			if f, md, ok := l.trx.rig.Dial(); ok && l.tune(f) {
+			dial = l.trx
+		} else if dial != nil && s.leader(dial) != nil {
+			dial = nil
+		}
+		if dial != nil {
+			if f, md, ok := dial.rig.Dial(); ok && l.tune(f) {
 				l.setMode(md)
 				hz = f
 			}
@@ -1285,20 +1297,22 @@ func (x *session) clockSource() *Source {
 	return x.s.firstOnline()
 }
 
-// audioTick mixes and sends the clients' speaker audio, paced by an ADC.
-func (s *Server) audioTick(r *Source, blocks int64) {
+// audioTick mixes and sends the clients' speaker audio, paced by an ADC: r has
+// delivered that many audio samples more.
+func (s *Server) audioTick(r *Source, frames float64) {
 	s.audioMu.Lock()
 	defer s.audioMu.Unlock()
 	for x := range s.listeners {
 		if x.clockSource() != r {
 			continue
 		}
-		x.clock += float64(blocks) * dsp.Hop / r.FS * dsp.AudioRate
+		x.clock += frames
 		if x.clock > 2400 { // after a gap: no point in catching up
 			x.clock = audioFrames
 		}
 		for ; x.clock >= audioFrames; x.clock -= audioFrames {
 			x.mixOut()
+			s.sent += audioFrames
 		}
 	}
 }

@@ -7,7 +7,7 @@ Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio n
 | RX888 mk2 | RX-Antenne „RX888“, ganze Kurzwelle auf einmal |
 | SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
 | FTDX10 | TX-Antenne „FTDX10“ |
-| Icom IC-7300, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7851“, „IC7800“; Empfang über einen der anderen Empfänger |
+| Icom IC-7300, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7851“, „IC7800“; auf Wunsch auch RX-Antennen mit demselben Namen (Ton und Wasserfall des Geräts), sonst Empfang über einen der anderen Empfänger |
 | SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; TX-Antenne „SUNSDR“ |
 
 Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster. Schaltest du ein Gerät aus, verschwindet seine Antenne und die Slices weichen auf die andere aus; kommt es wieder, kehren sie zurück.
@@ -57,7 +57,7 @@ Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-lim
 
 ## Senden mit Icom IC-7300, IC-7851 und IC-7800
 
-**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst zeigt AetherSDR noch nicht. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
+**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst: siehe nächster Abschnitt. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
 
 | Einstellung am Gerät | IC-7300, IC-7851 | IC-7800 |
 |---|---|---|
@@ -69,6 +69,22 @@ Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-lim
 | SPLIT | aus | aus |
 
 Das Programm liest beim IC-7300 und IC-7851 diese Einstellungen und zeigt auf der Statusseite, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
+
+## Empfangen mit dem Icom selbst
+
+**Auch das ist noch nie an einem echten Gerät erprobt.** `ic7300-rx = <Aufnahmegerät>` macht den Icom zusätzlich zur RX-Antenne „IC7300“ (entsprechend `ic7851-rx`, `ic7800-rx`). Das Aufnahmegerät ist die USB-Soundkarte des Icom; ihren Namen zeigt „Audiogeraete anzeigen.bat“ unter „Aufnahme“. Ein anderer Empfänger ist dann nicht nötig.
+
+| Einstellung am IC-7300, IC-7851 | Wert |
+|---|---|
+| CI-V USB Port | Unlink from [REMOTE] |
+| CI-V-Baudrate für USB | 115200, dazu `ic7300-rate = 115200` |
+| AF/IF-Ausgang zu USB | AF, Pegel nicht 0 |
+
+- **Nur eine Frequenz:** Das Gerät folgt dem Slice mit dem TX, wenn der über den Icom sendet, sonst dem aktiven Slice auf seiner RX-Antenne. Weitere Slices auf dieser Antenne sind stumm, wenn sie nicht auf derselben Frequenz stehen.
+- **Wasserfall:** höchstens 1 MHz breit, um die Frequenz des Geräts. Das Programm schaltet dafür das Spektrum am Gerät ein und stellt dessen Spanne passend zum Panadapter, solange es im CENTER-Modus läuft. Beim Beenden schaltet es die Datenausgabe wieder ab, die Spanne bleibt. Der IC-7800 liefert keine Spektrumdaten, dort bleibt der Wasserfall leer.
+- **Pegel:** Das S-Meter kommt vom Gerät. Die Höhe des Wasserfalls ist geschätzt, denn das Gerät schickt nur ein Bild; `ic7300-trim` verschiebt beides.
+- **Ton:** Filter, NR, Notch, AGC und Squelch in AetherSDR wirken zusätzlich zu denen des Geräts. Der Störaustaster (NB) und RIT in AetherSDR wirken nicht, dafür die Bedienung am Gerät benutzen. Beim Senden ist die Antenne stumm.
+- **IC-7800:** Er hat keine USB-Soundkarte. Bei `ic7800-rx` die Soundkarte angeben, an der sein NF-Ausgang hängt.
 
 ## Senden mit dem SunSDR2 PRO
 
@@ -101,6 +117,7 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 | „hängt nur an USB 2“ oder „nur … % der Daten angekommen“ | andere USB-3-Buchse, kürzeres Kabel, kein passiver Hub |
 | „Rechner zu langsam“ | weniger Panadapter öffnen; `sdr-nanny -bench` zeigt die Reserve |
 | „Wiedergabegerät … nicht gefunden“ | Namen mit „Audiogeraete anzeigen.bat“ nachsehen und bei `ftdx10-audio` eintragen |
+| „Aufnahmegerät … nicht gefunden“ | Namen mit „Audiogeraete anzeigen.bat“ nachsehen und bei `ic7300-rx` eintragen |
 | „UDP-Port 4991 … belegt“ | SDR-Nanny läuft schon, oder ein anderes Programm benutzt den Port |
 | Wandler übersteuert | Verstärkung verringern, RF-Gain in AetherSDR oder auf der Statusseite |
 

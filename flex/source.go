@@ -18,6 +18,8 @@ type Source struct {
 
 	s        *Server
 	fe       FrontEnd
+	direct   Direct        // nil if the front end delivers samples
+	trx      *TRX          // the transceiver whose receiver this is, only with direct
 	tuner    Tuner         // nil if the front end sees everything at once
 	base     atomic.Uint64 // radio frequency at 0 Hz of the sample stream
 	wb       *dsp.Wideband
@@ -40,7 +42,7 @@ func (s *Server) AddSource(name string, fs, trim float64, fe FrontEnd, workers i
 	}
 	r := &Source{Name: name, FS: fs, Trim: trim, s: s, fe: fe, autoMax: 20, wb: dsp.NewWideband(workers)}
 	r.wide = &wideHub{r: r}
-	r.wb.Tick = func(n int64) { s.audioTick(r, n) }
+	r.wb.Tick = func(n int64) { s.audioTick(r, float64(n)*dsp.Hop/r.FS*dsp.AudioRate) }
 	if r.tuner, _ = fe.(Tuner); r.tuner != nil {
 		r.use, r.show, r.off, r.least = r.tuner.Window()
 		r.autoMax = float64(r.tuner.AutoMax())
@@ -92,13 +94,19 @@ func (s *Server) tellAntennas() {
 	}
 }
 
-func (s *Server) firstOnline() *Source {
+// firstOnline prefers a receiver with samples: a transceiver hears one frequency only.
+func (s *Server) firstOnline() (d *Source) {
 	for _, r := range s.sources {
 		if r.online() {
-			return r
+			if r.direct == nil {
+				return r
+			}
+			if d == nil {
+				d = r
+			}
 		}
 	}
-	return nil
+	return d
 }
 
 func (s *Server) source(name string) *Source {
@@ -140,6 +148,9 @@ func (s *Server) antennas(cur string) string {
 }
 
 func (r *Source) maxHz() float64 {
+	if r.direct != nil {
+		return r.direct.MaxHz()
+	}
 	if r.tuner != nil {
 		return 60e6
 	}
@@ -165,6 +176,9 @@ func (r *Source) rel(hz float64) float64 {
 
 // span is the widest panadapter that makes sense.
 func (r *Source) span() float64 {
+	if r.direct != nil {
+		return directSpan
+	}
 	if r.tuner != nil {
 		return 2 * r.show
 	}
@@ -258,7 +272,7 @@ func (r *Source) UserGain(db *float64) {
 
 // tick runs every 200 ms.
 func (r *Source) tick() {
-	if !r.online() {
+	if !r.online() || r.direct != nil {
 		return
 	}
 	if r.tuner != nil { // the hardware reports its true gain a little later

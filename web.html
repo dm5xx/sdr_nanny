@@ -4,7 +4,7 @@
 <style>
 :root{color-scheme:light dark;--bg:#f4f5f2;--fg:#1c2321;--mut:#5d6864;--line:#cdd3cf;--card:#fff;--ok:#1d7a4c;--bad:#b3372a;--acc:#1f5f8b}
 @media(prefers-color-scheme:dark){:root{--bg:#121716;--fg:#e4e9e6;--mut:#97a39e;--line:#2d3634;--card:#1a2120;--ok:#5cc98f;--bad:#f08a7c;--acc:#7fbbe3}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,"Segoe UI",sans-serif;padding:24px 16px}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,"Segoe UI",sans-serif;padding:24px 16px}
 main{max-width:640px;margin:auto}h1{font-size:1.4rem;margin:0 0 4px}h2{font-size:1rem;margin:0 0 8px}
 #state{font-weight:600}.ok{color:var(--ok)}.bad{color:var(--bad)}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-top:16px}
@@ -35,7 +35,7 @@ async function tick(){try{const i=await(await fetch('/api/info')).json();
 $('name').textContent=i.Name;$('state').textContent=i.Online?'Bereit. In AetherSDR „'+i.Name+'“ auswählen.':'Kein Empfänger eingeschaltet. AetherSDR sieht das Radio erst, wenn einer da ist.';$('state').className=i.Online?'ok':'bad';
 for(const r of i.Sources){const c=card(r),q=c.q,p=c.prev;q('.st').textContent=r.State||'suche …';q('.st').className='st '+(r.Online?'ok':'');
 q('.pk').textContent=r.Online?r.PeakDBFS.toFixed(0)+' dBFS':'–';const b=p?r.Blocks-p.Blocks:0,l=p?r.Lost-p.Lost:0;q('.lo').textContent=b>0?(100*l/b).toFixed(1)+' %':'–';
-q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;
+q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent='Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
 if(Date.now()>c.hold){q('.ga').value=r.Gain;q('.gv').textContent=r.Gain+' dB';q('.au').checked=r.AutoGain}}
 $('trxs').hidden=!i.TRX;const t=[];for(const x of i.TRX||[]){t.push(x.Name+': '+x.State+(x.TX?'':' (Senden gesperrt)'));if(x.Mic)t.push(x.Mic);for(const h of x.Hints||[])t.push('⚠ '+h)}list($('tx'),t,'–');
 list($('sl'),i.Slices,'Keine');list($('cl'),i.Clients,'Noch keine');

@@ -72,6 +72,7 @@ type Server struct {
 
 	audioMu   sync.Mutex // slice audio FIFOs and stream tables
 	listeners map[*session]bool
+	sent      int // audio samples per client so far, for the tests
 	udp       *net.UDPConn
 	kiwi      kiwiState
 }
@@ -216,6 +217,7 @@ type Info struct {
 type SourceInfo struct {
 	Name, State  string
 	Online       bool
+	Direct       bool // a transceiver's own receiver: no converter, no gain
 	Gain         float64
 	Lo, Hi       int
 	AutoGain     bool
@@ -235,7 +237,7 @@ func (s *Server) Info() Info {
 	i := Info{Name: s.cfg.Name, Model: s.cfg.Model, Online: s.online()}
 	for _, r := range s.sources {
 		lo, hi := r.fe.GainRange()
-		i.Sources = append(i.Sources, SourceInfo{Name: r.Name, State: r.fe.State(), Online: r.online(), Gain: r.gain, Lo: lo, Hi: hi,
+		i.Sources = append(i.Sources, SourceInfo{Name: r.Name, State: r.fe.State(), Online: r.online(), Direct: r.direct != nil, Gain: r.gain, Lo: lo, Hi: hi,
 			AutoGain: r.autoGain, PeakDBFS: math.Float64frombits(r.peak.Load()), Blocks: r.wb.Blocks.Load(), Lost: r.wb.Lost.Load()})
 	}
 	for _, t := range s.trxs {

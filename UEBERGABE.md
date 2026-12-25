@@ -27,7 +27,7 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
 | RSPduo/RSP1/1A/1B | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
 | Icom IC-7300, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
-| Icom als Empfänger (Wasserfall und Ton vom Gerät) | offen, nächster Schritt | IC-7300 und IC-7851 liefern Spektrumdaten, der IC-7800 nicht |
+| Icom als Empfänger (Wasserfall und Ton vom Gerät, `ic7300-rx`) | fertig | nachgebautes Gerät `test/icom.py`, `rig/scope_test.go`, `flex/direct_test.go`; Windows-Aufnahme nur übersetzt; Pegel des Wasserfalls geschätzt; IC-7800 ohne Wasserfall |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
 | SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |

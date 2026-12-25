@@ -19,11 +19,17 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
   and `Keyed`, which take `Server.mu`; they must not hold a lock of their own while doing so.
 - Never more than one device transmits. Every change increments `Server.tail`, so a delayed unkey cannot cancel a new
   transmission.
-- Icom (`rig/icom.go`, bus in `rig/civ.go`, settings in `icom.go`): transmit antenna only, receiving goes through another
-  source (user decision 2026-12-25: first this, then the radio's own scope and audio as a receive source). RTS and DTR
+- Icom (`rig/icom.go`, bus in `rig/civ.go`, settings in `icom.go`): transmit antenna, and with `…-rx` a receiver, too. RTS and DTR
   stay off because "USB SEND" may key on them; the Windows port is overlapped so that CW edges on it do not wait for a
   read. Before keying, frequency and mode are read back and must equal the last `Follow`; split, delta-TX and
   the SUB receiver forbid keying. Every unkey is read back; `owed` carries an unconfirmed one into the next session.
+- Direct receivers (`flex/direct.go`, `rig/scope.go`, `sound/in*.go`; only Icom): a `Source` without samples. Its `wb` stays
+  idle; audio goes 48 kHz sound card -> `Source.RunAudio` -> `dsp.Receiver.Audio` (audio half of the receiver), the pan loop
+  asks `Direct.Spectrum` (dBm). Silence is fed when the sound card is missing, because `Audio` is also the client's clock.
+  The radio hears one frequency: it follows `Server.leader(t)` (transmit slice on t, else the active slice listening
+  there); slices more than 10 Hz beside the dial are muted. `tickTRX` hands over when the leader changes (`TRX.led`).
+- Scope lines (`27 00`) stream in between CAT answers: `civBus.frame` takes them out, `drain` cannot wait for silence, and
+  the session reads (`pump`) instead of sleeping. The scope output is switched off only after receive is confirmed.
 - `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.
 - SIMD code in methods crashed the Go compiler: the loops live in free functions.
 - `sound` never falls back to another playback device.
