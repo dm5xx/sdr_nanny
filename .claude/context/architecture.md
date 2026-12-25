@@ -19,6 +19,12 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
   and `Keyed`, which take `Server.mu`; they must not hold a lock of their own while doing so.
 - Never more than one device transmits. Every change increments `Server.tail`, so a delayed unkey cannot cancel a new
   transmission.
+- FTDX10 (`rig/ftdx10.go`): before `TX1`, frequency and mode are read back and must equal the last `Follow` (up to 0.6 s
+  after a change of ours), else the press is refused with `Keyed(false)`. Split and clarifier are not checked. `TX0` is repeated while
+  `TX;` still answers 1; a radio that does not start within 1 s is given up.
+- Rigs report `Keyed(false)` before `Changed`: the server drops dial changes while anything transmits, and a rig reports
+  each change only once. Every accepted press ends in a `Keyed(false)`, even if the radio never
+  transmitted, else `Server.txT` locks out the other radios.
 - Icom (`rig/icom.go`, bus in `rig/civ.go`, settings in `icom.go`): transmit antenna, and with `…-rx` a receiver, too. RTS and DTR
   stay off because "USB SEND" may key on them; the Windows port is overlapped so that CW edges on it do not wait for a
   read. Before keying, frequency and mode are read back and must equal the last `Follow`; split, delta-TX and

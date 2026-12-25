@@ -556,7 +556,9 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 	}
 	fatal := func(e error) bool { return e != nil && !errors.Is(e, errRefused) }
 	var keyedAt time.Time // when we keyed; zero = we did not
-	gen := 0              // the request that keyed
+	r.mu.Lock()
+	gen := r.keyGen // the last request that was tried or taken back
+	r.mu.Unlock()
 	watch := guards()
 	// drop forgets a transmission the radio did not start or has ended itself.
 	drop := func() {
@@ -572,7 +574,14 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 	for n := 0; ; n++ {
 		r.mu.Lock()
 		key := r.key
+		missed := !key && r.keyGen != gen && keyedAt.IsZero() && !r.tx
+		if missed {
+			gen = r.keyGen
+		}
 		r.mu.Unlock()
+		if missed && r.Keyed != nil {
+			r.Keyed(false) // released before we keyed: the server still counts on us
+		}
 		if !keyedAt.IsZero() && (!key || time.Since(keyedAt) > r.TXLimit) {
 			if key {
 				r.say("Sendezeit von %v überschritten – zurück auf Empfang", r.TXLimit)
@@ -584,6 +593,9 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 				return err
 			}
 			drop()
+			if !key && !r.tx && r.Keyed != nil {
+				r.Keyed(false) // never seen transmitting, so there is no edge to tell of
+			}
 			key = false
 		}
 
@@ -717,6 +729,11 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			drop()
 		}
 
+		// Before the dial: the server ignores that during a transmission.
+		if edge && r.Keyed != nil {
+			r.Keyed(now)
+		}
+
 		if !now && keyedAt.IsZero() {
 			hz, m, err := r.poll(b)
 			if err != nil {
@@ -767,9 +784,6 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			if known && (first || moved) && r.Changed != nil {
 				r.Changed(hz, m)
 			}
-		}
-		if edge && r.Keyed != nil {
-			r.Keyed(now)
 		}
 		if !scope.out {
 			select {

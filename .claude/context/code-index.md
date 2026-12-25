@@ -150,8 +150,8 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 ### rig/ftdx10.go
 Package rig drives a transceiver that follows the transmit slice.
 - types: FTDX10, keyLine
-- funcs: ask
-- FTDX10: kick, Follow, PTT, Key, Power, SetPower, Hints, check, Online, Dial, State, Run, session
+- funcs: ask, dial
+- FTDX10: kick, Follow, PTT, Key, Power, SetPower, Hints, check, Online, Dial, State, Run, inPlace, session
 
 ### rig/icom.go
 - types: IcomModel, civMode, guard, civPort, Icom
@@ -294,6 +294,7 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - flex/direct_test.go
 - flex/owrx_test.go
 - flex/server_test.go
+- rig/ftdx10_test.go
 - rig/icom_test.go
 - rig/scope_test.go
 - rx888/rx888_test.go

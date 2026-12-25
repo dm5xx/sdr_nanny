@@ -452,3 +452,50 @@ func TestIcomKeyLineFails(t *testing.T) {
 	}
 	b.wait("neu geöffnet", func() bool { return b.r.Key(false) })
 }
+
+// Turned while transmitting: reported only after the end of the transmission,
+// because the server ignores the dial until then.
+func TestIcomDialAfterTransmission(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	sending, lost := false, false
+	b.r.mu.Lock()
+	changed, keyed := b.r.Changed, b.r.Keyed
+	b.r.Changed = func(hz float64, mode string) { lost = lost || sending; changed(hz, mode) }
+	b.r.Keyed = func(on bool) { sending = on; keyed(on) }
+	b.r.mu.Unlock()
+	b.r.PTT(true)
+	b.radio("sendet", func(f *fakeIcom) bool { return f.tx == 1 })
+	b.f.with(func() { b.f.hz = 7150000 })
+	time.Sleep(300 * time.Millisecond)
+	b.r.PTT(false)
+	b.wait("Drehknopf", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.hz == 7150000 })
+	b.end()
+	if lost {
+		t.Error("während des Sendens gemeldet, der Server hat es verworfen")
+	}
+}
+
+// Pressed and released before the session looked: the server has to hear of the
+// end, or it takes the radio for the transmitter and locks out the others.
+func TestIcomShortPress(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.r.PTT(true)
+	b.r.PTT(false)
+	b.wait("Ende gemeldet", b.keyedOff)
+}
+
+// Taken but not transmitting, and released before that was noticed.
+func TestIcomDeafShortPress(t *testing.T) {
+	b := startIcom(t, IcomModels[0], func(f *fakeIcom, _ *Icom) { f.deafTX = true })
+	b.r.PTT(true)
+	b.radio("getastet", func(f *fakeIcom) bool {
+		for _, c := range f.log {
+			if bytes.Equal(c, []byte{0x1C, 0, 1}) {
+				return true
+			}
+		}
+		return false
+	})
+	b.r.PTT(false)
+	b.wait("Ende gemeldet", b.keyedOff)
+}

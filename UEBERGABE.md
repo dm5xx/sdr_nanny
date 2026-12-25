@@ -62,6 +62,7 @@ Offene Sicherheitsfragen beim SunSDR:
 - **CW-Takt unter Last:** Im Test wurden Zeichen bei ausgelastetem Rechner um 10 bis 35 ms ungleichmäßig, auch schon in 2.0. Idee: Goroutine in `flex/cw.go` (`keyer.run`) an einen Thread mit hoher Priorität binden.
 - `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Pegel des RX888). Die Audio-Aussetzer kamen vom simulierten SDRplay, der fast 90 % der Echtzeit brauchte (behoben am 25.12.2026). Mit echten Geräten kann derselbe Effekt auftreten, wenn der zweite Empfänger mehr als etwa 32 ms zu spät liefert (`slack` in `flex/source.go`).
 - TUNE, Sende-Messwerte (Leistung, SWR, ALC) und Tuner fehlen. Der FTDX10 liefert Messwerte über `RM`: 4 = ALC, 5 = PO, 6 = SWR. Der SunSDR liefert nur eine ungeeichte Vorwärtsleistung.
+- Eine Sendesperre an den Bandgrenzen wird nicht gebraucht (Entscheidung des Nutzers, 25.12.2026).
 - WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
 
 Dem Nutzer vorgeschlagene Ideen für besseren Empfang, noch nicht entschieden:

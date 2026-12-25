@@ -53,6 +53,8 @@ Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt auf der Statusse
 - **Empfänger schützen:** RX888 und SDRplay vertragen keine Sendeleistung. Ihre Antennen müssen beim Senden sicher abgetrennt sein.
 - An der Dummy-Load mit kleiner Leistung anfangen. `ftdx10-audio-gain` und RPORT GAIN so weit verringern, dass die ALC im erlaubten Bereich bleibt. Die USB-Soundkarte des FTDX10 verzerrt sonst.
 
+Vor jedem Tasten liest das Programm Frequenz und Betriebsart am FTDX10 nach und sendet nur, wenn sie zum Slice passen. SPLIT und Clarifier (TX) prüft es nicht; beide am Gerät ausschalten.
+
 Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
 
 ## Senden mit Icom IC-7300, IC-7851 und IC-7800
