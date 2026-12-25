@@ -27,7 +27,8 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
   idle; audio goes 48 kHz sound card -> `Source.RunAudio` -> `dsp.Receiver.Audio` (audio half of the receiver), the pan loop
   asks `Direct.Spectrum` (dBm). Silence is fed when the sound card is missing, because `Audio` is also the client's clock.
   The radio hears one frequency: it follows `Server.leader(t)` (transmit slice on t, else the active slice listening
-  there); slices more than 10 Hz beside the dial are muted. `tickTRX` hands over when the leader changes (`TRX.led`).
+  there); slices more than 10 Hz beside the dial are muted. `tickTRX` hands over when the leader changes (`TRX.led`). A radio that only listens for a
+  slice transmitting elsewhere never moves that slice by being switched on, and `rejoin` brings it back after a transmission.
 - Scope lines (`27 00`) stream in between CAT answers: `civBus.frame` takes them out, `drain` cannot wait for silence, and
   the session reads (`pump`) instead of sleeping. The scope output is switched off only after receive is confirmed.
 - `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.

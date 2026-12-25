@@ -125,7 +125,7 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 
 ### flex/trx.go
 - types: Rig, TRX
-- Server: AddTRX, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, key, unkey, release, cwMode, tickTRX
+- Server: AddTRX, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, rejoin, key, unkey, release, cwMode, tickTRX
 - TRX: SetRig, SetMic, name, Ready, arrive, Changed, Keyed
 
 ### flex/txaudio.go

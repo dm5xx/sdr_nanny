@@ -252,3 +252,38 @@ func TestAudioClock(t *testing.T) {
 		})
 	}
 }
+
+// TestListenerReturns: a radio that only listens never moves the transmitter by
+// coming back, and joins the slice again after a transmission.
+func TestListenerReturns(t *testing.T) {
+	s, x, d, other, icom := directPair(t)
+	ti, to := s.trxs[1], s.trxs[0]
+	at := func(what string, tx, rx float64) {
+		t.Helper()
+		a, _, _ := other.Dial()
+		b, _, _ := icom.Dial()
+		if l := s.slices[0]; a != tx || b != rx || l.p.Freq != tx {
+			t.Fatalf("%s: Slice %.0f, Sender %.0f, Empfänger %.0f", what, l.p.Freq, a, b)
+		}
+	}
+	x.slice([]string{"slice", "create", "freq=21.0", "mode=USB", "rxant=RX888"})
+	x.slice([]string{"slice", "set", "0", "rxant=IC7300"})
+	d.SetOnline(false)
+	ti.up = false
+	x.slice([]string{"slice", "tune", "0", "14.200000"})
+	icom.Follow(7.1e6, "LSB") // switched on again elsewhere
+	d.SetOnline(true)
+	icom.Follow(7.1e6, "LSB")
+	ti.Changed(7.1e6, "LSB")
+	at("zurück", 14.2e6, 14.2e6)
+
+	to.Keyed(true)
+	icom.Follow(14.25e6, "USB") // its knob, while the other transmits
+	ti.Changed(14.25e6, "USB")
+	to.Keyed(false)
+	at("nach dem Senden", 14.2e6, 14.2e6)
+
+	icom.Follow(14.3e6, "USB") // the knob still leads when nobody transmits
+	ti.Changed(14.3e6, "USB")
+	at("Knopf", 14.3e6, 14.3e6)
+}

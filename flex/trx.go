@@ -176,9 +176,14 @@ func (t *TRX) Changed(hz float64, mode string) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	first := !t.up
 	t.arrive()
 	l := s.leader(t)
 	if l == nil || s.txOn.Load() {
+		return
+	}
+	if first && l.tx && l.trx != t {
+		l.apply() // only a listener: switching it on must not move the transmitter
 		return
 	}
 	if mode == "AM" && l.p.Mode == "SAM" {
@@ -210,8 +215,19 @@ func (t *TRX) Keyed(on bool) {
 		t.rig.PTT(false)
 		s.txBy, s.txT = nil, nil
 		s.cw.flush()
+		s.rejoin(t)
 	}
 	s.interlocks()
+}
+
+// rejoin brings the radios that listened back to their slices after t has
+// transmitted: what was turned at them meanwhile has been ignored.
+func (s *Server) rejoin(t *TRX) {
+	for _, o := range s.trxs {
+		if l := s.leader(o); o != t && o.up && l != nil {
+			o.rig.Follow(l.p.Freq, l.p.Mode)
+		}
+	}
 }
 
 // key asks the radio to transmit for a client; the caller holds mu.
@@ -281,6 +297,7 @@ func (s *Server) tickTRX() {
 				s.txOn.Store(false)
 				s.txBy, s.txT = nil, nil
 				s.cw.flush()
+				s.rejoin(t)
 			}
 			if l := s.txSlice(); l != nil && l.trx == t {
 				if o := s.defaultTRX(); o != nil && o.up {
