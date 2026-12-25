@@ -7,6 +7,7 @@ Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio n
 | RX888 mk2 | RX-Antenne „RX888“, ganze Kurzwelle auf einmal |
 | SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
 | FTDX10 | TX-Antenne „FTDX10“ |
+| Icom IC-7300, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7851“, „IC7800“; Empfang über einen der anderen Empfänger |
 | SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; TX-Antenne „SUNSDR“ |
 
 Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster. Schaltest du ein Gerät aus, verschwindet seine Antenne und die Slices weichen auf die andere aus; kommt es wieder, kehren sie zurück.
@@ -53,6 +54,21 @@ Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt auf der Statusse
 - An der Dummy-Load mit kleiner Leistung anfangen. `ftdx10-audio-gain` und RPORT GAIN so weit verringern, dass die ALC im erlaubten Bereich bleibt. Die USB-Soundkarte des FTDX10 verzerrt sonst.
 
 Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
+
+## Senden mit Icom IC-7300, IC-7851 und IC-7800
+
+**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst zeigt AetherSDR noch nicht. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
+
+| Einstellung am Gerät | IC-7300, IC-7851 | IC-7800 |
+|---|---|---|
+| Anschluss | USB | RS-232 (`RS-232C Function` auf CI-V) oder REMOTE über CI-V-Adapter |
+| USB SEND | **OFF** | – |
+| MOD-Eingang für DATA OFF und DATA (IC-7851: DATA1) | USB | ACC oder S/P DIF, Ton über eine eigene Soundkarte |
+| USB Keying (CW) | wie `…-cw`, z. B. DTR (IC-7851: USB1 DTR) | – (`…-cw` braucht eine eigene Schnittstelle an der Tastenbuchse) |
+| Time-Out Timer | z. B. 5 Minuten | – |
+| SPLIT | aus | aus |
+
+Das Programm liest beim IC-7300 und IC-7851 diese Einstellungen und zeigt auf der Statusseite, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
 
 ## Senden mit dem SunSDR2 PRO
 
@@ -107,6 +123,6 @@ go build -o sdr-nanny.exe .
 go test ./...
 ```
 
-Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` und `sunsdr_tx.py` (SunSDR2 PRO, Empfang und Senden), `owrx.py` (braucht die Adresse eines echten OpenWebRX-Servers), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.
+Die Prüfskripte in `test` laufen unter Linux, wo das Programm nur mit `-sim` arbeitet: `nanny.py` (alles zusammen, CW), `ftdx10.py` (CAT, Senden), `icom.py` (CI-V, Senden, CW), `mic.py` (Mikrofon, Digimodes, SDRplay), `sunsdr.py` und `sunsdr_tx.py` (SunSDR2 PRO, Empfang und Senden), `owrx.py` (braucht die Adresse eines echten OpenWebRX-Servers), `client.py` und `kiwi.py` gegen ein laufendes `sdr-nanny -sim`.
 
 Lizenz: GPL-3.0-or-later, Quellen und Urheber in NOTICE.md.

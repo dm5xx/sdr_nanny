@@ -77,6 +77,11 @@ func main() {
 	micOut := fs.String("ftdx10-audio", "", "Wiedergabegerät für das Sende-Audio (Teil des Namens, z. B. USB AUDIO CODEC)")
 	micGain := fs.Float64("ftdx10-audio-gain", -12, "Pegel des Sende-Audios in dB")
 
+	icoms := make([]icomFlags, len(rig.IcomModels))
+	for i, m := range rig.IcomModels {
+		icoms[i].define(fs, m)
+	}
+
 	sun := fs.String("sunsdr", "", "SunSDR2 PRO im Netz: auto (suchen) oder seine IP-Adresse")
 	sunTX := fs.Bool("sunsdr-tx", false, "Senden über den SunSDR2 PRO erlauben")
 	sunLimit := fs.Int("sunsdr-tx-limit", 180, "längste Sendedauer in Sekunden")
@@ -126,6 +131,14 @@ func main() {
 		fatal(errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…"))
 	}
 
+	icomTX := false
+	for i := range icoms {
+		if err := icoms[i].check(); err != nil {
+			fatal(err)
+		}
+		icomTX = icomTX || *icoms[i].tx
+	}
+
 	h := fnv.New32a()
 	h.Write([]byte(host + *name))
 	sn := h.Sum32()
@@ -138,7 +151,7 @@ func main() {
 	if *sunTX && *sun == "" {
 		fatal(errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts"))
 	}
-	if *txOn || *sunTX {
+	if *txOn || *sunTX || icomTX {
 		cfg.Model = "FLEX-6700"
 	}
 	log.Printf("SDR-Nanny %s", build)
@@ -226,6 +239,11 @@ func main() {
 			log.Printf("FTDX10 an %s – folgt nur, Senden gesperrt (ftdx10-tx = true schaltet es frei)", *ftdx)
 		}
 		start(func() { r.Run(stop) })
+	}
+	for i := range icoms {
+		if r := icoms[i].attach(s, stop); r != nil {
+			start(func() { r.Run(stop) })
+		}
 	}
 	if *sun != "" {
 		t := s.AddTRX("SUNSDR", *sunTX)

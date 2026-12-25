@@ -178,6 +178,8 @@ func (t *TRX) Keyed(on bool) {
 	}
 	s.txOn.Store(on)
 	if !on {
+		// A press that crossed this report would transmit with nobody in charge.
+		t.rig.PTT(false)
 		s.txBy, s.txT = nil, nil
 		s.cw.flush()
 	}

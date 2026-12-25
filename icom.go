@@ -1,0 +1,83 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"log"
+	"strconv"
+	"strings"
+	"time"
+
+	"rx888flex/flex"
+	"rx888flex/rig"
+	"rx888flex/sound"
+)
+
+// icomFlags are the settings of one Icom; all models have the same ones.
+type icomFlags struct {
+	model                 rig.IcomModel
+	key                   string // prefix of the settings, e.g. ic7300
+	port, addr, cw, audio *string
+	rate, limit           *int
+	tx                    *bool
+	gain                  *float64
+	civ                   byte
+}
+
+func (f *icomFlags) define(fs *flag.FlagSet, m rig.IcomModel) {
+	f.model, f.key = m, strings.ToLower(m.Name)
+	n := m.Name
+	f.port = fs.String(f.key, "", n+": Schnittstelle für CI-V (COM7)")
+	f.rate = fs.Int(f.key+"-rate", 19200, "CI-V-Rate wie im Gerätemenü")
+	f.addr = fs.String(f.key+"-addr", "", fmt.Sprintf("CI-V-Adresse des Geräts, hexadezimal (sonst %02X)", m.Addr))
+	f.tx = fs.Bool(f.key+"-tx", false, "Senden über den "+n+" erlauben (ohne das folgt er nur)")
+	f.limit = fs.Int(f.key+"-tx-limit", 180, "längste Sendedauer in Sekunden, danach schaltet das Programm auf Empfang")
+	f.cw = fs.String(f.key+"-cw", "", "CW-Tastung: DTR oder RTS der CI-V-Schnittstelle oder eine eigene Schnittstelle (COM8)")
+	f.audio = fs.String(f.key+"-audio", "", "Wiedergabegerät für das Sende-Audio (Teil des Namens)")
+	f.gain = fs.Float64(f.key+"-audio-gain", -12, "Pegel des Sende-Audios in dB")
+}
+
+func (f *icomFlags) check() error {
+	if *f.port == "" {
+		if *f.tx || *f.cw != "" || *f.audio != "" {
+			return fmt.Errorf("%[1]s-tx, %[1]s-cw und %[1]s-audio brauchen %[1]s = COM…", f.key)
+		}
+		return nil
+	}
+	if c := strings.ToUpper(*f.cw); c == "DTR" || c == "RTS" {
+		if !f.model.HasUSBKey {
+			return fmt.Errorf("%s-cw: der %s hat keine CW-Tastung über DTR oder RTS, dafür eine eigene Schnittstelle angeben", f.key, f.model.Name)
+		}
+		*f.cw = c
+	}
+	if a := strings.TrimSuffix(strings.ToLower(*f.addr), "h"); a != "" {
+		v, err := strconv.ParseUint(a, 16, 8)
+		if err != nil || v < 1 || v > 0xDF {
+			return fmt.Errorf("%s-addr: %q ist keine CI-V-Adresse (01 bis DF)", f.key, *f.addr)
+		}
+		f.civ = byte(v)
+	}
+	return nil
+}
+
+// attach adds the transceiver to the server; nil if it is not configured.
+func (f *icomFlags) attach(s *flex.Server, stop <-chan struct{}) *rig.Icom {
+	if *f.port == "" {
+		return nil
+	}
+	t := s.AddTRX(f.model.Name, *f.tx)
+	r := &rig.Icom{Model: f.model, Port: *f.port, Baud: *f.rate, Addr: f.civ, TX: *f.tx, CW: *f.cw,
+		TXLimit: time.Duration(min(max(*f.limit, 5), 600)) * time.Second, Changed: t.Changed, Keyed: t.Keyed}
+	t.SetRig(r)
+	if !*f.tx {
+		log.Printf("%s an %s – folgt nur, Senden gesperrt (%s-tx = true schaltet es frei)", f.model.Name, *f.port, f.key)
+		return r
+	}
+	if r.WantUSB = *f.audio != ""; r.WantUSB {
+		o := &sound.Out{Name: *f.audio}
+		t.SetMic(o, *f.gain, sound.Delay)
+		go o.Run(stop)
+	}
+	log.Printf("%s an %s – SENDEN ERLAUBT, höchstens %v am Stück", f.model.Name, *f.port, r.TXLimit)
+	return r
+}

@@ -4,7 +4,7 @@
 
 Devices -> `flex.Source` (RX antenna) -> `dsp/` (one large FFT, channelisation, demodulation, spectra) -> slices and
 panadapters -> VITA-49/UDP to AetherSDR. AetherSDR commands (TCP 4992) -> `flex/session.go` -> `flex.TRX` (TX antenna,
-PTT) -> `rig/` (FTDX10 CAT, CW line, `sound/` for audio) or `sunsdr/`. TX audio arrives on UDP 4991.
+PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`. TX audio arrives on UDP 4991.
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
 `POST /api/gain`; the same port serves the Web-888/KiwiSDR protocol (`flex/kiwi.go`). `flex/owrx.go` translates OpenWebRX.
 
@@ -19,6 +19,12 @@ PTT) -> `rig/` (FTDX10 CAT, CW line, `sound/` for audio) or `sunsdr/`. TX audio 
   and `Keyed`, which take `Server.mu`; they must not hold a lock of their own while doing so.
 - Never more than one device transmits. Every change increments `Server.tail`, so a delayed unkey cannot cancel a new
   transmission.
+- Icom (`rig/icom.go`, bus in `rig/civ.go`, settings in `icom.go`): transmit antenna only, receiving goes through another
+  source (user decision 2026-12-25: first this, then the radio's own scope and audio as a receive source). RTS and DTR
+  stay off because "USB SEND" may key on them; the Windows port is overlapped so that CW edges on it do not wait for a
+  read. Before keying, frequency and mode are read back and must equal the last `Follow`; split, delta-TX and
+  the SUB receiver forbid keying. Every unkey is read back; `owed` carries an unconfirmed one into the next session.
+- `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.
 - SIMD code in methods crashed the Go compiler: the loops live in free functions.
 - `sound` never falls back to another playback device.
 
@@ -29,7 +35,8 @@ Only `sdr-nanny.conf` next to the exe (read, never written).
 ## Hardware
 
 RX888 mk2 (USB, WinUSB or CyUSB3, firmware uploaded at every power-up), FTDX10 (USB: CAT on the Enhanced COM port,
-CW on the Standard COM port, USB audio), RSPduo/RSP1 on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
+CW on the Standard COM port, USB audio), IC-7300 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
+IC-7800 (RS-232, no USB audio), RSPduo/RSP1 on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
 SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
 
 ## Domain rules (user requirements, UEBERGABE.md §1)

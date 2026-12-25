@@ -97,3 +97,29 @@ func TestComeAndGo(t *testing.T) {
 		t.Error("alles aus: Verbindung besteht noch")
 	}
 }
+
+type testRig struct{ key bool }
+
+func (r *testRig) Follow(float64, string)        {}
+func (r *testRig) PTT(on bool) bool              { r.key = on; return true }
+func (r *testRig) Key(bool) bool                 { return true }
+func (r *testRig) Online() bool                  { return true }
+func (r *testRig) Dial() (float64, string, bool) { return 0, "", false }
+func (r *testRig) Power() int                    { return 0 }
+func (r *testRig) SetPower(int)                  {}
+func (r *testRig) State() string                 { return "" }
+func (r *testRig) Hints() []string               { return nil }
+
+// A press that crosses the radio's "receive" must not key with nobody in charge.
+func TestKeyedOffDropsPress(t *testing.T) {
+	s := New(Config{Name: "T", MaxSlices: 1})
+	x := s.AddTRX("X", true)
+	r := &testRig{}
+	x.SetRig(r)
+	x.Keyed(true)
+	r.PTT(true)
+	x.Keyed(false)
+	if r.key {
+		t.Error("Tastung bleibt stehen, obwohl der Server niemanden mehr als Sender führt")
+	}
+}

@@ -26,6 +26,8 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 | FTDX10: PC-Mikrofon, DAX/TCI-Audio | fertig | nachgebaut; Windows-Soundausgabe nur übersetzt |
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
 | RSPduo/RSP1/1A/1B | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
+| Icom IC-7300, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
+| Icom als Empfänger (Wasserfall und Ton vom Gerät) | offen, nächster Schritt | IC-7300 und IC-7851 liefern Spektrumdaten, der IC-7800 nicht |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
 | SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
@@ -145,6 +147,7 @@ Die Skripte in `test/` brauchen **Linux oder WSL** (Pseudo-Schnittstellen, 127.0
 export GOEXPERIMENT=simd
 go build -o sdr-nanny .
 python3 test/ftdx10.py ./sdr-nanny
+python3 test/icom.py   ./sdr-nanny
 python3 test/mic.py    ./sdr-nanny
 python3 test/nanny.py  ./sdr-nanny
 python3 test/sunsdr.py ./sdr-nanny

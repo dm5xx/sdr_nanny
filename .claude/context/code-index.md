@@ -2,6 +2,10 @@
 
 `internal/xiph/` (vendored Opus decoder) is left out. `_test.go` files are only listed.
 
+### icom.go
+- types: icomFlags
+- icomFlags: define, check, attach
+
 ### main.go
 Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so AetherSDR can use it
 - types: hw
@@ -127,22 +131,37 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - funcs: wsUpgrade, wsDial
 - wsConn: read, write
 
+### rig/civ.go
+- types: civBus
+- funcs: civFreq, parseCivFreq, civLevel, parseCivLevel
+- civBus: drain, frame, do, ask, set
+
 ### rig/ftdx10.go
 Package rig drives a transceiver that follows the transmit slice.
 - types: FTDX10, keyLine
 - funcs: ask
 - FTDX10: kick, Follow, PTT, Key, Power, SetPower, Hints, check, Online, Dial, State, Run, session
 
+### rig/icom.go
+- types: IcomModel, civMode, guard, civPort, Icom
+- funcs: sameMode, guards, hasData
+- guard: ask
+- Icom: say, kick, Follow, PTT, Key, Power, SetPower, Hints, Online, Dial, State, check, openLine, closeLine, Run, bus, unkey, poll, setMode, inPlace, session
+
 ### rig/serial_linux.go
-- types: keyFile
-- funcs: openSerial, openKey
+- types: keyFile, ttyCIV, modemLine
+- funcs: openSerial, openTTY, openKey, openCIV
 - keyFile: Set, Close
+- ttyCIV: Line
+- modemLine: Set, Close
 
 ### rig/serial_windows.go
-- types: dcb, winPort, dtrLine
-- funcs: openSerial, openKey
+- types: dcb, winPort, dtrLine, civWin, civLine
+- funcs: openSerial, openKey, openCIV
 - winPort: Read, Write, Close
 - dtrLine: Set, Close
+- civWin: finish, Read, Write, Close, Line
+- civLine: Set, Close
 
 ### rx888/rx888.go
 - types: Device, section
@@ -242,6 +261,7 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - dsp/receiver_test.go
 - flex/owrx_test.go
 - flex/server_test.go
+- rig/icom_test.go
 - rx888/rx888_test.go
 - sdrplay/sdrplay_test.go
 - sunsdr/sunsdr_test.go

@@ -6,7 +6,7 @@ export GOEXPERIMENT=simd PATH="$PATH:/usr/local/go/bin"
 bin=$(mktemp -d)/sdr-nanny
 go build -o "$bin" . || exit 1
 fail=0
-for s in ftdx10 mic nanny sunsdr sunsdr_tx; do
+for s in ftdx10 icom mic nanny sunsdr sunsdr_tx; do
   echo "--- $s"
   python3 "test/$s.py" "$bin" || fail=1
 done
