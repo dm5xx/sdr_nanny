@@ -32,6 +32,7 @@ FlexCard::FlexCard() : Card(tr("Echtes FlexRadio")) {
     top->addWidget(online = new Pill);
     box->addWidget(state = label({}, "small", true));
     box->addWidget(text = label({}, "small", true));
+    box->addWidget(bridge = label({}, "small", true));
 }
 
 void FlexCard::show(const QJsonObject &f) {
@@ -40,6 +41,11 @@ void FlexCard::show(const QJsonObject &f) {
     state->setText(f["State"].toString());
     text->setText(on ? tr("In AetherSDR als zweites Radio „%1“ wählen. Es kann dort alles, was es auch direkt kann, auch senden; es gelten die Grenzen des Geräts.").arg(f["Entry"].toString()) : QString());
     text->setVisible(on);
+    const QJsonObject b = f["Bridge"].toObject(); // the same radio as an OpenWebRX
+    const int port = b["Port"].toInt();
+    bridge->setText(port ? tr("OpenWebRX: http://dieser-Rechner:%1, Hörer: %2. %3").arg(port).arg(b["Listeners"].toInt()).arg(b["State"].toString())
+                         : tr("OpenWebRX: %1").arg(b["State"].toString()));
+    bridge->setVisible(!b.isEmpty());
 }
 
 SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {

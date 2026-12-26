@@ -24,9 +24,10 @@ import (
 // It rebuilds nothing. Every line and every packet passes unchanged, also what nobody here knows, except where an address
 // has to be another one: the port of the streams and the connections for files. See .claude/context/flex-proxy-plan.md.
 type Relay struct {
-	Radio  string // address of the FlexRadio, with or without port, or "auto"
-	Port   int    // TCP port here
-	Record string // folder for a recording, empty = none
+	Radio  string  // address of the FlexRadio, with or without port, or "auto"
+	Port   int     // TCP port here
+	Record string  // folder for a recording, empty = none
+	Bridge *Bridge // the same radio for others, as an OpenWebRX; may be nil
 
 	s        *Server
 	mu       sync.Mutex
@@ -99,6 +100,7 @@ type RelayInfo struct {
 	Entry       string // its name in AetherSDR
 	Online      bool
 	Clients     int
+	Bridge      *BridgeInfo `json:",omitempty"`
 }
 
 const (
@@ -135,7 +137,7 @@ func (r *Relay) online() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.up }
 func (r *Relay) info() *RelayInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return &RelayInfo{Name: cmp.Or(r.facts.name, "FlexRadio"), Entry: r.facts.entry(), State: r.state, Online: r.up, Clients: len(r.sessions)}
+	return &RelayInfo{Name: cmp.Or(r.facts.name, "FlexRadio"), Entry: r.facts.entry(), State: r.state, Online: r.up, Clients: len(r.sessions), Bridge: r.Bridge.info()}
 }
 
 func (r *Relay) clients() (l []string) {
@@ -144,7 +146,7 @@ func (r *Relay) clients() (l []string) {
 	for x := range r.sessions {
 		l = append(l, x.peer.String()+" (am FlexRadio)")
 	}
-	return
+	return append(l, r.Bridge.listeners()...)
 }
 
 // Owed tells after Run whether a client was transmitting and the radio has not confirmed the end.
@@ -425,6 +427,7 @@ func clean1(s string) string { return strings.Join(strings.Fields(s), "_") }
 // relaySession is one client and its connection to the radio.
 type relaySession struct {
 	r     *Relay
+	at    time.Time // of the connection
 	c, to *net.TCPConn
 	udp   *net.UDPConn                // the radio sends here, and gets the client's datagrams from here
 	peer  net.IP                      // of the client
@@ -446,6 +449,7 @@ type relaySession struct {
 	heard  atomic.Bool // the radio has answered our own last command
 	lost   atomic.Bool // the radio has closed the connection
 	pings  atomic.Bool
+	gui    atomic.Bool  // like AetherSDR, not a helper
 	last   atomic.Int64 // when the client last said something
 }
 
@@ -467,7 +471,7 @@ func (r *Relay) serve(c *net.TCPConn) {
 		r.say(busy, "FlexRadio %s ist nicht erreichbar", addr)
 		return
 	}
-	x := &relaySession{r: r, c: c, to: t.(*net.TCPConn), files: map[string]string{},
+	x := &relaySession{r: r, at: time.Now(), c: c, to: t.(*net.TCPConn), files: map[string]string{},
 		peer: c.RemoteAddr().(*net.TCPAddr).IP, host: t.RemoteAddr().(*net.TCPAddr).IP}
 	if x.udp, err = net.ListenUDP("udp4", &net.UDPAddr{IP: t.LocalAddr().(*net.TCPAddr).IP}); err != nil {
 		log.Printf("[flexradio] %v", err)
@@ -662,6 +666,9 @@ func (x *relaySession) fromClient(l []byte) []byte {
 		x.mu.Lock()
 		x.asked = true
 		x.mu.Unlock()
+	}
+	if bytes.Contains(l, []byte("|client gui")) {
+		x.gui.Store(true)
 	}
 	if bytes.Contains(l, []byte("|ping")) {
 		x.pings.Store(true)

@@ -42,7 +42,7 @@ type RxParams struct {
 
 // Receiver demodulates one slice.
 type Receiver struct {
-	Ch     *Channel
+	Ch     *Channel // nil: fed by WriteIQ
 	fs     float64
 	bins   int     // channel width
 	rate   float64 // channel rate
@@ -84,6 +84,9 @@ type Receiver struct {
 
 	direct     bool // fed by Audio
 	dbm, shift float64
+
+	nco float64 // of WriteIQ, radians
+	mix []complex64
 }
 
 // NewReceiver makes a slice receiver for ADC rate fs. cal holds the current
@@ -93,7 +96,15 @@ func NewReceiver(fs float64, cal *atomic.Uint64, out func([]float32)) *Receiver 
 	for Rate(fs, m) < 100e3 {
 		m *= 2
 	}
-	r := &Receiver{fs: fs, bins: m, rate: Rate(fs, m), calDB: cal, out: out, gain: 1, sq: 1,
+	r := newReceiver(Rate(fs, m), cal, out)
+	r.fs, r.bins = fs, m
+	r.Ch = NewChannel(r.process)
+	return r
+}
+
+// newReceiver is everything behind the channel; rate has to be a multiple of 24 kHz.
+func newReceiver(rate float64, cal *atomic.Uint64, out func([]float32)) *Receiver {
+	r := &Receiver{rate: rate, calDB: cal, out: out, gain: 1, sq: 1,
 		fil: plan(aFFT), in: make([]complex64, aFFT), work: make([]complex64, aFFT),
 		audio: make([]float32, aBlock), taps: make([]complex64, aFFT), lms: newLMS()}
 	r.dec = int(math.Round(r.rate / AudioRate))
@@ -117,7 +128,6 @@ func NewReceiver(fs float64, cal *atomic.Uint64, out func([]float32)) *Receiver 
 		r.fir[i] = float32(h[i] / sum)
 	}
 	r.hist = make([]complex64, n-1, n-1+4096)
-	r.Ch = NewChannel(r.process)
 	r.smeter.Store(math.Float64bits(-140))
 	return r
 }
@@ -126,7 +136,7 @@ func NewReceiver(fs float64, cal *atomic.Uint64, out func([]float32)) *Receiver 
 func (r *Receiver) SetParams(p RxParams) {
 	old := r.par.Load()
 	r.par.Store(&p)
-	if old == nil || old.Freq != p.Freq {
+	if r.Ch != nil && (old == nil || old.Freq != p.Freq) {
 		r.Ch.Tune(r.fs, p.Freq, r.bins)
 	}
 }

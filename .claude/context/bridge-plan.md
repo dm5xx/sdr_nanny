@@ -1,35 +1,31 @@
-# Bridge mode: the real FlexRadio as an OpenWebRX server (planned, nothing built)
+# Bridge mode: the real FlexRadio as an OpenWebRX server (built 2026-12-26: `flex/bridge.go`, `flex/owrxserver.go`, `flex/bridge.html`, `dsp/iq.go`)
 
-User wish 2026-12-26: a switch; when on, the stream of the FlexRadio that is passed on (`flex/relay.go`) is offered on a **real OpenWebRX port**
-(https://github.com/jketterl/openwebrx): other software connects to it, and a browser can open it. Must stay extremely fast; C/C++ allowed if needed.
-
-## Way: DAX IQ, not audio
-
-`stream create type=dax_iq daxiq_channel=N`, `display pan set <pan> daxiq_channel=N`, `stream set <id> daxiq_rate=192000`. Probed at the Rimu Emulator 2026-12-26:
-classes 0x02E3..0x02E6 (24/48/96/192 kHz), 28 bytes header, 512 pairs of float32 (status says `payload_endian=little`), 4 bytes trailer: 2.7 ms per packet at 192 kHz.
-Every listener tunes by itself inside the 192 kHz, no slice is taken, and that is what an OpenWebRX profile is (`center_freq`, `samp_rate`).
-Tapping the audio instead would give one frequency for all and need a slice.
-
-## Rating
-
-- Load: a listener with audio costs about 0.8 % of one core (measured with the Web-888 face of a transceiver: 7.6 ms per second). 192 kHz is 1/320 of what the RX888 path
-  handles, so the input must NOT be blown up to the 7.68 MS/s of the other IQ sources (`sdrplay.Real`): a complex channel path at 192 kHz is needed.
-- Latency: 2.7 ms packet + filter + 10..20 ms audio packets. OpenWebRX has no fixed audio frame; the Web-888 format forces 43 ms (512 samples at 12 kHz).
-- C/C++: no gain expected. The time is spent waiting for packets, not computing, and the hot loops already use SIMD. cgo is excluded by project rule. Measure first.
-- The relay must not notice: own connection to the radio, own goroutines, listeners that do not read lose packets (as in `kiwiSound`).
-
-## To build
-
-1. `flex/bridge.go`: connection to the radio, IQ stream, following centre and antenna of the pan; never sends anything that keys.
-2. Channel path for complex 192 kHz in `dsp/` with a benchmark; one FFT for the waterfall of all listeners.
-3. `flex/owrxserver.go`: the server side of the protocol whose client side is in `flex/owrx.go` (handshake, config, receiver details, smeter, FFT and audio with ADPCM or none, `dspcontrol`).
-4. A small page of our own for the browser, speaking the same protocol. OpenWebRX is AGPL-3.0: do not copy its page without asking the user.
-5. Options `flexradio-bridge`, port, listeners; card and `/api/info`; tests with `flex/owrx.go` as client, `test/owrx.py`, and a real OpenWebRX client.
+User wish 2026-12-26: a switch; when on, the stream of the FlexRadio that is passed on (`flex/relay.go`) is offered on a real OpenWebRX port
+(https://github.com/jketterl/openwebrx): other software connects to it, and a browser can open it. Options `flexradio-bridge`, `-port` (8063), `-users` (4).
 
 ## Decided (user, 2026-12-26)
 
 The bridge shows the panadapter of the AetherSDR connected through the relay: listeners move with it, and without AetherSDR there is nothing to hear
 (the port says so). No panadapter and no multiFLEX place of its own.
 
-Only the real radio can tell: IQ channels per model, whether a second client may bind a channel to a foreign pan (else the relay has to do it on the client's
-connection, with sequence numbers of its own whose answers the client does not see).
+## How it works
+
+- `Bridge.link`: a connection of our own to the radio, only while somebody listens. DAX IQ 192 kHz; the pan is that of AetherSDR's active slice. All writing goes
+  through `iqLink.send`; `TestBridge*` fail if anything that keys is ever sent.
+- Channels: pan and channel are bound 1:1 (measured by AetherSDR's authors at a FLEX-6700), whoever binds takes it from the other. So a channel in use is left alone;
+  if AetherSDR gave the pan a channel, we listen on that one and change neither binding nor rate (`borrowed`). `calm` avoids a quarrel over the binding.
+- `iqLink.receive` is the only DSP goroutine: `dsp.NewIQReceiver` per listener, one `dsp.IQSpec` for all. A client that does not read loses audio before the codec, so ADPCM stays intact.
+- While the radio transmits (`interlock`), listeners get silence. A change of pan is no error for the listeners for 2 s (`iqPatience`).
+- Listeners keep their offset when the centre moves, as at any OpenWebRX. OpenWebRX's own client starts audio only if `features` is not empty.
+- Levels are dB below full scale (payload / 32768), not dBm.
+
+## Measured (i7-6700HQ)
+
+1.3 % of a core per listener, 0.8 % for the waterfall of all, 33 ms from the sample to the audio packet, 23 rows/s. C/C++ would gain nothing.
+Checked with the Rimu Emulator, our page and OpenWebRX's own web client (audio 6145 B/s without gaps). Never at a real FlexRadio, nor with a real AetherSDR.
+
+## Only the real radio can tell
+
+IQ channels per model; whether a second client may bind a channel to a foreign pan (the emulator allows it; if refused, `client bind` is tried once, and the port says so. Then
+the relay has to do it on the client's connection, with sequence numbers of its own); whether two streams on one channel both get data (`borrowed`); the sign of Q (mirrored
+spectrum: conjugate in `iqData.samples`); what IQ does while transmitting.

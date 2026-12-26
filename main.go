@@ -160,6 +160,9 @@ func define(fs *flag.FlagSet) *program {
 	flexOn := newToggle(fs, "flexradio-on", "echtes FlexRadio durchreichen (sonst, sobald flexradio gesetzt ist)")
 	flexAddr := fs.String("flexradio", "", "echtes FlexRadio: auto oder die IP-Adresse; es erscheint in AetherSDR als zweites Radio")
 	flexPort := fs.Int("flexradio-port", 4994, "TCP-Port, auf dem AetherSDR das FlexRadio hier findet")
+	bridgeOn := fs.Bool("flexradio-bridge", false, "das durchgereichte FlexRadio auch als OpenWebRX anbieten; Hörer folgen dem Panadapter von AetherSDR")
+	bridgePort := fs.Int("flexradio-bridge-port", 8063, "TCP-Port für OpenWebRX-Hörer und Browser")
+	bridgeUsers := fs.Int("flexradio-bridge-users", 4, "höchste Zahl gleichzeitiger OpenWebRX-Hörer (1..16)")
 	flexRecord := fs.Bool("flexradio-record", false, "Gespräch mit dem FlexRadio ohne persönliche Angaben aufzeichnen")
 
 	ftdxOn := newToggle(fs, "ftdx10-on", "FTDX10 benutzen (sonst, sobald ftdx10 gesetzt ist)")
@@ -238,6 +241,12 @@ func define(fs *flag.FlagSet) *program {
 		}
 		if *flexAddr != "" && (*flexPort < 1 || *flexPort > 65535 || *flexPort == *port) {
 			return errors.New("flexradio-port: ein anderer Port als der von SDR-Nanny selbst, 1 bis 65535")
+		}
+		if *bridgeOn && *flexAddr != "" && (*bridgePort < 1 || *bridgePort > 65535 || *bridgePort == *port || *bridgePort == *flexPort) {
+			return errors.New("flexradio-bridge-port: ein Port von 1 bis 65535, den SDR-Nanny nicht schon benutzt")
+		}
+		if *bridgeOn && *flexAddr != "" && (*bridgeUsers < 1 || *bridgeUsers > 16) {
+			return errors.New("flexradio-bridge-users: 1 bis 16 angeben")
 		}
 		if ftdxOn.set && !ftdxOn.on {
 			*ftdx, *cwPort, *micOut, *txOn = "", "", "", false
@@ -466,8 +475,14 @@ func define(fs *flag.FlagSet) *program {
 				}
 				r.Record = filepath.Join(dir, "SDR-Nanny")
 			}
+			if *bridgeOn {
+				r.Bridge = &flex.Bridge{Relay: r, Name: *name + " FlexRadio", Port: *bridgePort, Users: *bridgeUsers}
+			}
 			s.AddRelay(r)
 			start("FlexRadio", r.Owed, func() { r.Run(stop) })
+			if r.Bridge != nil {
+				start("OpenWebRX-Port", nil, func() { r.Bridge.Run(stop) })
+			}
 		}
 		for _, k := range remotes { // after the own receivers: these are preferred
 			src := s.AddRemote(k)

@@ -6,6 +6,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const binary = require('./binary');
+const fakeFlex = require('./fake-flex');
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -18,13 +19,13 @@ function freePort() {
   });
 }
 
-async function start() {
+async function start(more = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdr-nanny-'));
   const conf = path.join(dir, 'sdr-nanny.conf');
   fs.writeFileSync(conf, '');
   const flexPort = await freePort();
   const child = spawn(binary, ['-sim', '-config', conf, '-ip', '127.0.0.1',
-    '-port', String(flexPort), '-web', '127.0.0.1:0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    '-port', String(flexPort), '-web', '127.0.0.1:0', ...more], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const webPort = await new Promise((resolve, reject) => {
@@ -57,6 +58,17 @@ exports.test = base.test.extend({
     await base.expect.poll(async () => (await nanny.info()).Sources[0]?.Online, { timeout: 15000 }).toBe(true);
     await use(nanny);
     await nanny.stop();
+  },
+  // The program between a FlexRadio and AetherSDR, with the OpenWebRX port.
+  bridge: async ({ request }, use) => {
+    const flex = await fakeFlex();
+    const [relay, port] = [await freePort(), await freePort()];
+    const nanny = await start(['-flexradio', `127.0.0.1:${flex.port}`, '-flexradio-port', String(relay), '-flexradio-bridge', '-flexradio-bridge-port', String(port)]);
+    const info = async () => (await (await request.get(nanny.url + '/api/info')).json()).Flex;
+    await base.expect.poll(async () => (await info()).Online && (await info()).Bridge.Port, { timeout: 15000 }).toBe(port);
+    await use({ url: `http://127.0.0.1:${port}`, info, aether: () => flex.aether(relay) });
+    await nanny.stop();
+    flex.stop();
   },
 });
 exports.expect = base.expect;

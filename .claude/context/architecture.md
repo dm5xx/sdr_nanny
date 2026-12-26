@@ -8,6 +8,8 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
 `POST /api/gain`; the same port serves the RX888 in the Web-888/KiwiSDR protocol (`flex/kiwi.go`), other receivers and the transceivers with a waterfall on fixed ports below it (`serveFace`). A transceiver follows its latest listener (`Source.follower`) only while no slice leads it.
 A real FlexRadio is passed on by `flex/relay.go` (TCP 4994, see `flex-proxy-plan.md`): one `relaySession` per client with its own UDP socket; `Relay.datagram` takes the client's packets out of our ports 4991 and 4993 first. `Server.mu` may be held when `Relay.mu` is taken, never the reverse. `Relay.Owed` reports a radio that did not confirm receive.
+With `flexradio-bridge` the same radio is an OpenWebRX server, too (`flex/bridge.go`, `flex/owrxserver.go`, see `bridge-plan.md`): DAX IQ over a connection of its own, following the pan of the
+relayed AetherSDR; complex 192 kHz goes past the wideband path (`dsp/iq.go`). Locks: `Relay.mu` before `Bridge.mu`; `listener.mu` stands alone.
 Their listeners are `Source.guests`: like slices they move the window of a tuner; a waterfall alone never takes it from a listener (`look`). `flex/owrx.go` translates OpenWebRX.
 
 Switched on or not: every device has a switch option (`toggle` in `devices.go`, three states). Unset means on if its connection is
@@ -42,7 +44,7 @@ never touched. Tried again right before installing (engine `-version`, window `-
 
 ## Runtime model
 
-- The DSP knows only **real** samples. I/Q sources are converted to a real signal with the centre at FS/4;
+- The wideband DSP knows only **real** samples (exception: `dsp/iq.go`). I/Q sources are converted to a real signal with the centre at FS/4;
   `Source.base` is the RF frequency at 0 Hz. Rates: RX888 61.44 or 122.88 MS/s, SDRplay 7.68 MS/s I/Q -> 15.36,
   SunSDR 312.5 kS/s I/Q -> 7.68, Airspy HF+ 768 kS/s I/Q -> 7.68 (`dsp.RealUp`). The channel rate must give a multiple of 24 kHz.
 - `Tuner.Window()` describes sources with a limited window that follows slice and panadapter.

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SDR-Nanny – FlexRadio</title>
+<style>
+:root{color-scheme:dark;--bg:#121716;--fg:#e4e9e6;--mut:#97a39e;--line:#2d3634;--card:#1a2120;--acc:#7fbbe3;--bad:#f08a7c}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,"Segoe UI",sans-serif;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:1rem;margin:0}#who{color:var(--mut);font-size:.85rem;margin-left:auto}
+button,input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:4px 12px}
+button{cursor:pointer}button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#khz{width:9.5em;font-size:1.2rem;font-variant-numeric:tabular-nums;text-align:right}#modes{display:flex;gap:4px;flex-wrap:wrap}
+label{display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--mut)}input[type=range]{padding:0;width:120px;accent-color:var(--acc)}
+#db{font-variant-numeric:tabular-nums;min-width:6em}
+#msg{margin:0;padding:8px 12px;color:var(--bad)}
+#view{position:relative;flex:1;min-height:0;cursor:crosshair;touch-action:none}canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
+#scale{position:relative;height:24px;color:var(--mut);font-size:.75rem;overflow:hidden;border-bottom:1px solid var(--line)}#scale span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+#band{position:absolute;top:0;bottom:0;background:#7fbbe333;pointer-events:none}#dial{position:absolute;top:0;bottom:0;width:1px;background:var(--acc);pointer-events:none}
+</style></head><body>
+<header><h1 id="name">FlexRadio</h1>
+<button id="play" aria-pressed="false">Ton an</button>
+<label>kHz <input id="khz" inputmode="decimal" aria-label="Frequenz in kHz" disabled></label>
+<div id="modes" role="group" aria-label="Betriebsart"></div>
+<label>Lautstärke <input id="vol" type="range" min="0" max="100" value="60"></label>
+<label>Rauschsperre <input id="sql" type="range" min="-150" max="0" value="-150"></label>
+<span id="db">–</span><span id="who"></span></header>
+<p id="msg" role="status">Verbinde …</p>
+<div id="scale"></div>
+<div id="view"><canvas id="wf"></canvas><div id="band" hidden></div><div id="dial" hidden></div></div>
+<script>
+'use strict';
+const $=i=>document.getElementById(i);
+const idx=[-1,-1,-1,-1,2,4,6,8],steps=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
+// The codec of the spectrum and the audio.
+class Codec{constructor(){this.i=0;this.p=0;this.s=0;this.sync=0;this.head=[];this.left=0}
+nib(n){this.i=clamp(this.i+idx[n&7],0,88);let d=this.s>>3;if(n&1)d+=this.s>>2;if(n&2)d+=this.s>>1;if(n&4)d+=this.s;this.p=clamp(this.p+(n&8?-d:d),-32768,32767);this.s=steps[this.i];return this.p}
+audio(b){const o=[];for(const c of b){if(this.left>0){o.push(this.nib(c&15)/32768,this.nib(c>>4)/32768);this.left--}
+else if(this.sync<4)this.sync=c==='SYNC'.charCodeAt(this.sync)?this.sync+1:0;
+else if(this.head.push(c)===4){const h=new DataView(Uint8Array.from(this.head).buffer);this.i=clamp(h.getInt16(0,true),0,88);this.p=h.getInt16(2,true);this.head=[];this.sync=0;this.left=1001}}return o}}
+let ws,center=0,rate=0,size=4096,off=0,mode=null,modes=[],codec,ctx=null,gain,due=0,min=0,max=0,on=false,wait=1000;
+const send=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
+const text=(e,t)=>{e.textContent=t};
+function say(t){$('msg').hidden=!t;text($('msg'),t||'')}
+
+const cv=$('wf'),g=cv.getContext('2d'),pal=new Uint8Array(1024);
+(()=>{const c=[[0,0,0],[11,42,91],[31,122,140],[224,195,65],[209,67,31],[255,255,255]];
+for(let i=0;i<256;i++){const f=i/255*5,k=Math.min(f|0,4),m=f-k;for(let j=0;j<3;j++)pal[4*i+j]=c[k][j]+(c[k+1][j]-c[k][j])*m;pal[4*i+3]=255}})();
+function fit(){const w=Math.max(1,Math.round(cv.clientWidth*devicePixelRatio)),h=Math.max(1,Math.round(cv.clientHeight*devicePixelRatio));
+if(cv.width!==w||cv.height!==h){const k=document.createElement('canvas');k.width=cv.width;k.height=cv.height;k.getContext('2d').drawImage(cv,0,0);cv.width=w;cv.height=h;g.fillRect(0,0,w,h);if(k.width>1&&k.height)g.drawImage(k,0,0,w,k.height)}}
+function row(b){const c=new Codec(),n=2*b.length-10,v=new Float32Array(n);let k=-10;for(const x of b)for(const y of[x&15,x>>4]){const z=c.nib(y);if(k>=0)v[k]=z/100;k++}
+const s=Float32Array.from(v).sort(),lo=s[n>>1]-3,hi=Math.max(s[Math.floor(n*.998)],lo+30);const q=max>min?.05:1;min+=(lo-min)*q;max+=(hi-max)*q;
+fit();const w=cv.width,im=g.createImageData(w,1),d=im.data;
+for(let x=0;x<w;x++){let m=-999;const e=Math.max((x+1)*n/w,(x*n/w|0)+1);for(let i=x*n/w|0;i<e&&i<n;i++)m=Math.max(m,v[i]);const p=4*clamp(Math.round((m-min)/(max-min)*255),0,255);d.set(pal.subarray(p,p+4),4*x)}
+g.drawImage(cv,0,1);g.putImageData(im,0,0)}
+function scale(){const l=[];if(rate){const st=[1e3,2e3,5e3,1e4,2e4,5e4].find(s=>rate/s<=cv.clientWidth/70)||1e5;
+for(let f=Math.ceil((center-rate/2)/st)*st;f<center+rate/2;f+=st){const e=document.createElement('span');e.textContent=(f/1e3).toFixed(0);e.style.left=(f-center+rate/2)/rate*100+'%';l.push(e)}}$('scale').replaceChildren(...l)}
+function mark(){const m=modes.find(x=>x.modulation===mode),pc=f=>(f+rate/2)/rate*100;const k=rate&&m;$('band').hidden=$('dial').hidden=!k;$('khz').disabled=!rate;if(!k)return;
+$('band').style.left=pc(off+m.bandpass.low_cut)+'%';$('band').style.width=(m.bandpass.high_cut-m.bandpass.low_cut)/rate*100+'%';$('dial').style.left=pc(off)+'%';
+if(document.activeElement!==$('khz'))$('khz').value=((center+off+shift())/1e3).toFixed(3).replace('.',',');
+for(const b of $('modes').children)b.setAttribute('aria-pressed',b.dataset.m===mode)}
+const shift=()=>mode==='cw'?800:0; // the carrier that is heard, not the edge of the sideband
+function tune(o){if(!rate)return;off=Math.round(clamp(o,-rate/2,rate/2));mark();dsp()}
+function dsp(){const m=modes.find(x=>x.modulation===mode);if(on&&m)send({type:'dspcontrol',params:{mod:mode,low_cut:m.bandpass.low_cut,high_cut:m.bandpass.high_cut,offset_freq:off,squelch_level:+$('sql').value,secondary_mod:false}})}
+function setMode(m){const f=off+shift();mode=m;tune(f-shift())}
+function start(){if(on&&rate&&mode){dsp();send({type:'dspcontrol',action:'start'})}}
+
+function pcm(a){if(!ctx||!a.length)return;const b=ctx.createBuffer(1,a.length,12000);b.getChannelData(0).set(a);const s=ctx.createBufferSource();s.buffer=b;s.connect(gain);
+const t=ctx.currentTime;if(due<t+.01)due=t+.08;else if(due>t+.4)return; // ran dry: hold a little back; too much in store: leave out
+s.start(due);due+=b.duration}
+$('play').onclick=()=>{on=!on;$('play').setAttribute('aria-pressed',on);text($('play'),on?'Ton aus':'Ton an');
+if(on){ctx=ctx||new AudioContext({latencyHint:'interactive'});if(!gain){gain=ctx.createGain();gain.connect(ctx.destination)}vol();ctx.resume();due=0;start()}else if(ctx)ctx.suspend()};
+const vol=()=>{if(gain)gain.gain.value=($('vol').value/100)**2*1.5};
+$('vol').oninput=vol;$('sql').oninput=dsp;
+$('khz').onchange=()=>{const f=parseFloat($('khz').value.replace(/\s/g,'').replace(',','.'));$('khz').blur();if(f>0)tune(f*1e3-center-shift());mark()};
+$('view').onpointerdown=e=>{const r=$('view').getBoundingClientRect(),m=modes.find(x=>x.modulation===mode);if(!m)return;
+const f=(e.clientX-r.left)/r.width*rate-rate/2;tune(mode==='cw'?f-800:Math.round((center+f)/100)*100-center)};
+$('view').onwheel=e=>{e.preventDefault();tune(off-Math.sign(e.deltaY)*(mode==='cw'?10:100))};
+addEventListener('resize',scale);
+
+function connect(){codec=new Codec();ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/');ws.binaryType='arraybuffer';
+ws.onopen=()=>{ws.send('SERVER DE CLIENT client=sdr-nanny type=receiver');send({type:'connectionproperties',params:{output_rate:12000,hd_output_rate:48000}})};
+ws.onclose=()=>{rate=0;scale();mark();if($('msg').hidden)say('Verbindung getrennt, versuche es wieder …');setTimeout(connect,wait);wait=Math.min(wait*2,16000)};
+ws.onmessage=e=>{if(typeof e.data!=='string'){const b=new Uint8Array(e.data);if(b[0]===1)row(b.subarray(1));else if(b[0]===2&&on)pcm(codec.audio(b.subarray(1)));else if(b[0]===2)codec.audio(b.subarray(1));return}
+if(e.data.startsWith('CLIENT DE SERVER')){wait=1000;return}
+const j=JSON.parse(e.data),v=j.value;switch(j.type){
+case'receiver_details':text($('name'),v.receiver_name);document.title=v.receiver_name;break;
+case'modes':modes=v;$('modes').replaceChildren(...v.map(m=>{const b=document.createElement('button');b.textContent=m.name;b.dataset.m=m.modulation;b.onclick=()=>setMode(m.modulation);return b}));break;
+case'config':if('samp_rate'in v)rate=v.samp_rate;if('center_freq'in v)center=v.center_freq;
+if('start_mod'in v){if(!mode){mode=v.start_mod;off=v.start_offset_freq}say('');start()}scale();mark();break;
+case'smeter':text($('db'),v>0?(10*Math.log10(v)).toFixed(0)+' dBFS':'–');break;
+case'clients':text($('who'),v+' Hörer');break;
+case'sdr_error':rate=0;text($('db'),'–');scale();mark();say(v);break;
+case'backoff':say('Alle Plätze sind belegt.');wait=16000}}}
+connect();
+</script></body></html>

@@ -197,6 +197,9 @@ private slots:
         for (auto x : card->findChildren<QLabel *>())
             l << x->text();
         QVERIFY(l.join('|').contains("FLEX-6600 bereit") && l.join('|').contains("Shack_via_SDR-Nanny"));
+        QVERIFY(!l.join('|').contains("dieser-Rechner"));
+        card->show({{"Online", true}, {"Bridge", QJsonObject{{"Port", 8063}, {"State", "in Betrieb"}, {"Listeners", 2}}}});
+        QVERIFY(std::ranges::any_of(card->findChildren<QLabel *>(), [](auto x) { return x->text() == "OpenWebRX: http://dieser-Rechner:8063, Hörer: 2. in Betrieb"; }));
         o.clear({});
         QVERIFY(card->isHidden());
     }

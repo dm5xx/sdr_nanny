@@ -57,6 +57,10 @@ test('a real FlexRadio is named with its entry in AetherSDR', async ({ page, nan
   await expect(page.locator('#fx')).toBeHidden();
   await patchInfo(page, (i) => { i.Flex = { Name: 'Shack', Entry: 'Shack_via_SDR-Nanny', State: 'FLEX-6600 bereit.', Online: true, Clients: 0 }; });
   await expect(page.locator('#fx')).toContainText('Shack_via_SDR-Nanny');
+  await expect(page.locator('#fx')).not.toContainText('OpenWebRX');
+  await page.unroute('**/api/info');
+  await patchInfo(page, (i) => { i.Flex = { Entry: 'x', State: 'da.', Online: true, Bridge: { Port: 8063, State: 'in Betrieb', Online: true, Listeners: 1 } }; });
+  await expect(page.locator('#fx')).toContainText('OpenWebRX, Port 8063: in Betrieb.');
 });
 
 test('warns when the converter overloads', async ({ page, nanny }) => {

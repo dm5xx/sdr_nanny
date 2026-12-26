@@ -84,6 +84,9 @@ func Groups() []Group {
 		{Title: "FlexRadio", Maker: "FlexRadio", Switch: "flexradio-on", Connection: "flexradio", Note: "Ein echtes FlexRadio. Es erscheint in AetherSDR als zweites Radio „… via SDR-Nanny“, mit allem, was es kann. Gesendet wird damit wie direkt am Gerät; es gelten nur dessen eigene Grenzen.", Fields: []Field{
 			{Key: "flexradio", Label: "Gerät", Kind: Text, Options: opts("auto|automatisch suchen"), Help: "Oder die IP-Adresse des FlexRadio."},
 			{Key: "flexradio-port", Label: "TCP-Port für AetherSDR", Help: "Muss ein anderer sein als der von SDR-Nanny selbst."},
+			{Key: "flexradio-bridge", Label: "Als OpenWebRX anbieten", Kind: Switch, Help: "Andere hören das FlexRadio im Browser oder mit einem OpenWebRX-Programm mit, jeder auf eigener Frequenz im Panadapter von AetherSDR (bis 192 kHz breit). Nur Empfang, und nur, solange AetherSDR über SDR-Nanny verbunden ist. Belegt beim Zuhören einen DAX-IQ-Kanal. Ohne Passwort: nicht ins Internet stellen."},
+			{Key: "flexradio-bridge-port", Label: "Port für OpenWebRX", Help: "Im Browser: http://dieser-Rechner:8063"},
+			{Key: "flexradio-bridge-users", Label: "Höchstens Hörer", Help: "1 bis 16. Jeder kostet etwa 1 bis 2 % eines Prozessorkerns."},
 			{Key: "flexradio-record", Label: "Gespräch aufzeichnen", Kind: Switch, Help: "Für die Weiterentwicklung: Befehle und Antworten ohne Rufzeichen, Seriennummer und Adressen, unter %LocalAppData%\\SDR-Nanny."},
 		}},
 		{Title: "FTDX10", Maker: "Yaesu", Switch: "ftdx10-on", Connection: "ftdx10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{

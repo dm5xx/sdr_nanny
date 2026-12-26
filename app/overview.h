@@ -84,7 +84,7 @@ public:
 
 private:
     Pill *online;
-    QLabel *state, *text;
+    QLabel *state, *text, *bridge;
 };
 
 class Overview : public QScrollArea {

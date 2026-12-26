@@ -85,6 +85,13 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 - vfft: run
 - FFT: Forward, Inverse
 
+### dsp/iq.go
+- types: Resampler, IQSpec
+- funcs: NewIQReceiver, NewResampler, NewIQSpec
+- Receiver: WriteIQ
+- Resampler: Run
+- IQSpec: Write
+
 ### dsp/ownspec.go
 - types: OwnSpec
 - funcs: NewOwnSpec
@@ -97,7 +104,7 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 
 ### dsp/receiver.go
 - types: RxParams, Receiver, noise, lms
-- funcs: NewReceiver, limit, newLMS, abs32, kaiser, bessel
+- funcs: NewReceiver, newReceiver, limit, newLMS, abs32, kaiser, bessel
 - Receiver: SetParams, SMeter, process, blank, setFilter, block, demod, AutoAGCT, agc, squelch
 - noise: restart, add
 - lms: run
@@ -113,7 +120,7 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 
 ### dsp/stretch.go
 - types: Stretcher
-- funcs: Plot
+- funcs: stretchTable, Plot
 - Stretcher: SetRate, Push, Held, Pull
 
 ### firmware/firmware.go
@@ -124,6 +131,14 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - funcs: ReceiveMappings, TransmitMappings, DeviceMappings
 - Offer: has
 - Server: strange
+
+### flex/bridge.go
+- types: Bridge, bridgeView, BridgeInfo, iqPan, iqSlice, iqLink, iqData
+- funcs: okay, streamID, iqPacket
+- Bridge: info, listeners, say, nothing, count, Run, link
+- Relay: client
+- iqLink: send, line, status, choose, steer, used, streaming, create, speed, bind, unbind, drop, leave, receive
+- iqData: samples
 
 ### flex/cw.go
 - types: cwEdge, cwChar, keyer
@@ -165,6 +180,13 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - OWRX: wsURL, get, put, Handler, sound, waterfall
 - owrxSess: sendJSON, handle, tune, retune, band
 - imaCodec: nibble, withSync
+
+### flex/owrxserver.go
+- types: owrxMode, listener
+- funcs: owrxModeOf, newListener, startAt, loud, packSpectrum
+- Bridge: handler, serve
+- listener: tell, value, write, command, apply, feed, audio, look
+- imaCodec: code
 
 ### flex/pan.go
 - types: SelfView, pan, wideHub
@@ -439,10 +461,12 @@ Package update looks for a newer release on the web server, checks its signature
 - dsp/audio_test.go
 - dsp/channel_test.go
 - dsp/fft_test.go
+- dsp/iq_test.go
 - dsp/ownspec_test.go
 - dsp/receiver_test.go
 - dsp/stretch_test.go
 - flex/aether_test.go
+- flex/bridge_test.go
 - flex/direct_test.go
 - flex/kiwi_test.go
 - flex/level_test.go

@@ -149,6 +149,9 @@ func (w *wsConn) write(op byte, p []byte) error {
 	defer w.wm.Unlock()
 	w.c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := w.c.Write(append(h, p...))
+	if err != nil {
+		w.c.Close() // perhaps after half a frame: nothing sensible can follow
+	}
 	return err
 }
 

@@ -24,9 +24,13 @@ const (
 // SetRate tells the sample rate of what Push brings, and starts afresh.
 func (s *Stretcher) SetRate(hz float64) {
 	s.rate, s.buf, s.pos, s.run = hz, nil, 0, false
-	fc := .47 * min(1, AudioRate/hz)
-	s.table = make([][stretchTaps]float32, stretchPhases+1)
-	for p := range s.table {
+	s.table = stretchTable(.47 * min(1, AudioRate/hz))
+}
+
+// stretchTable holds a low-pass for every fraction of a sample; fc is its edge in cycles per sample.
+func stretchTable(fc float64) [][stretchTaps]float32 {
+	t := make([][stretchTaps]float32, stretchPhases+1)
+	for p := range t {
 		var h [stretchTaps]float64
 		var sum float64
 		for k := range h {
@@ -39,9 +43,10 @@ func (s *Stretcher) SetRate(hz float64) {
 			sum += h[k]
 		}
 		for k := range h {
-			s.table[p][k] = float32(h[k] / sum)
+			t[p][k] = float32(h[k] / sum)
 		}
 	}
+	return t
 }
 
 // Push takes received audio. After a long pause it may come all at once: then

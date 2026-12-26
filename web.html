@@ -38,6 +38,6 @@ q('.pk').textContent=r.Online?r.PeakDBFS.toFixed(0)+' dBFS':'–';const b=p?r.Bl
 q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent=r.Remote?'Empfänger im Internet; ein Platz dort wird nur beim Zuhören belegt.':'Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
 if(Date.now()>c.hold){q('.ga').value=r.Gain;q('.gv').textContent=r.Gain+' dB';q('.au').checked=r.AutoGain}}
 $('trxs').hidden=!i.TRX;const t=[];for(const x of i.TRX||[]){t.push(x.Name+': '+x.State+(x.TX?'':' (Senden gesperrt)'));if(x.Mic)t.push(x.Mic);for(const h of x.Hints||[])t.push('⚠ '+h)}list($('tx'),t,'–');
-list($('sl'),i.Slices,'Keine');$('fx').hidden=!i.Flex;if(i.Flex)$('fx').textContent='FlexRadio: '+i.Flex.State+(i.Flex.Online?' In AetherSDR „'+i.Flex.Entry+'“ auswählen.':'');list($('cl'),i.Clients,'Noch keine');
+list($('sl'),i.Slices,'Keine');$('fx').hidden=!i.Flex;if(i.Flex)$('fx').textContent='FlexRadio: '+i.Flex.State+(i.Flex.Online?' In AetherSDR „'+i.Flex.Entry+'“ auswählen.':'')+(i.Flex.Bridge?' OpenWebRX'+(i.Flex.Bridge.Port?', Port '+i.Flex.Bridge.Port:'')+': '+i.Flex.Bridge.State+'.':'');list($('cl'),i.Clients,'Noch keine');
 }catch(e){$('state').textContent='Programm antwortet nicht';$('state').className='bad'}setTimeout(tick,1000)}tick();
 </script></body></html>
