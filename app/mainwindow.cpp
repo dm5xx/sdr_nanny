@@ -104,6 +104,8 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
 
     connect(overview, &Overview::gain, &engine, &Engine::setGain);
     connect(overview, &Overview::autoGain, &engine, &Engine::setAutoGain);
+    connect(overview, &Overview::drive, &engine, &Engine::setDrive);
+    connect(overview, &Overview::audio, &engine, &Engine::setAudio);
     connect(overview, &Overview::repair, this, [this] { open(settings->anyDevice() ? Settings : Devices); });
     connect(devices, &DevicesPage::configure, this, [this](const QString &title) {
         open(Settings);

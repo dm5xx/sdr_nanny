@@ -100,8 +100,9 @@ func Groups() []Group {
 			{Key: "sunsdr-extref", Label: "Externe 10-MHz-Referenz", Kind: Switch, Help: "Nur einschalten, wenn sie angeschlossen ist."},
 			{Key: "sunsdr-tx", Label: "Senden erlauben", Kind: Switch, Transmit: true, Help: "Noch nie an einem echten Gerät erprobt. Endstufe abstecken."},
 			{Key: "sunsdr-tx-limit", Label: "Längste Sendedauer", Unit: "s", Help: "5 bis 600. Danach schaltet das Programm auf Empfang."},
-			{Key: "sunsdr-power", Label: "Sendeleistung beim Start", Unit: "%"},
-			{Key: "sunsdr-audio-gain", Label: "Pegel des Sende-Audios", Unit: "dB"},
+			{Key: "sunsdr-power", Label: "Sendeleistung beim Start", Unit: "%", Help: "Einstellung der Endstufe. Danach regelt sie AetherSDR oder die Übersicht."},
+			{Key: "sunsdr-drive", Label: "Drive beim Start", Unit: "%", Help: "Aussteuerung des Signals. 100 % wie ExpertSDR; bei Digimodes unabhängig vom Pegel aus WSJT-X und AetherSDR."},
+			{Key: "sunsdr-audio-gain", Label: "Pegel des Mikrofons", Unit: "dB", Help: "Bei Digimodes ohne Wirkung, dort gilt nur Drive."},
 		}},
 	}...)
 	for _, m := range rig.IcomModels {

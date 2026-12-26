@@ -1,10 +1,12 @@
 package rig
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"rx888flex/flex"
 	"strings"
 	"sync"
 	"time"
@@ -115,7 +117,12 @@ type Icom struct {
 	Keyed   func(on bool)
 	RX      *IcomRX // see Receive; nil = transmit only
 
+	controls
+
 	mu        sync.Mutex
+	atu       int     // antenna tuner: 1 start, 2 off, 0 nothing to do
+	undone    bool    // a start was taken back before it went out
+	after     leave   // percent
 	wantHz    float64 // 0 = nothing to send
 	wantMode  string
 	wantPwr   int // percent, 0 = nothing to send
@@ -214,13 +221,77 @@ func (r *Icom) Key(down bool) bool {
 }
 
 // Power is the position of the RF power control in percent; 0 = unknown.
-func (r *Icom) Power() int { r.mu.Lock(); defer r.mu.Unlock(); return r.pwr }
+func (r *Icom) Power() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.wantPwr != 0 { // on its way
+		return r.wantPwr
+	}
+	return r.pwr
+}
+
+// PowerAfter is written when the session ends, behind "receive".
+func (r *Icom) PowerAfter(p int) { r.mu.Lock(); r.after.after(p, r.wantPwr); r.mu.Unlock() }
 
 func (r *Icom) SetPower(p int) {
 	r.mu.Lock()
 	r.wantPwr = min(max(p, 1), 100)
+	r.after.wish(r.wantPwr)
 	r.mu.Unlock()
 	r.kick()
+}
+
+// AntennaTuner works the tuner like the TUNER button at the radio.
+func (r *Icom) AntennaTuner(start bool) {
+	r.mu.Lock()
+	r.undone = !start && (r.undone || r.atu == 1)
+	if r.atu = 2; start {
+		r.atu = 1
+	}
+	r.mu.Unlock()
+	r.kick()
+}
+
+// CI-V commands of the controls, the same in all three models.
+var icomControls = map[string][]byte{flex.MicLevel: {0x14, 0x0B}, flex.Proc: {0x16, 0x44}, flex.ProcLevel: {0x14, 0x0E}, flex.Monitor: {0x16, 0x45}, flex.MonLevel: {0x14, 0x15}}
+
+func (r *Icom) tickControls(b *civBus) error {
+	return r.tick(func(name string, v int) error {
+		c := bytes.Clone(icomControls[name])
+		if c[0] == 0x16 {
+			c = append(c, byte(v))
+		} else {
+			if name == flex.ProcLevel {
+				v = procPercent(v)
+			}
+			c = append(c, civLevel((v*255+50)/100)...)
+		}
+		if err := b.set(c...); err != nil && !errors.Is(err, errRefused) {
+			return err
+		}
+		return nil
+	}, func(name string) (int, bool, error) {
+		c := icomControls[name]
+		d, err := b.ask(c...)
+		if err != nil {
+			if !errors.Is(err, errRefused) && !errors.Is(err, errSilent) {
+				return 0, false, err
+			}
+			return 0, false, nil
+		}
+		if c[0] == 0x16 {
+			if len(d) != 1 {
+				return 0, false, nil
+			}
+			return min(int(d[0]), 1), true, nil
+		}
+		v, ok := parseCivLevel(d)
+		v = (v*100 + 127) / 255
+		if name == flex.ProcLevel {
+			v = procStep(v)
+		}
+		return v, ok, nil
+	})
 }
 
 func (r *Icom) Hints() []string {
@@ -406,7 +477,8 @@ func (r *Icom) Run(stop <-chan struct{}) {
 			said = false
 		}
 		r.online, r.tx, r.key, r.noSplit, r.blocks = false, false, false, false, nil
-		r.wantHz, r.wantMode, r.wantPwr, r.pwr, r.hints, r.scopeHint = 0, "", 0, 0, nil, ""
+		r.wantHz, r.wantMode, r.wantPwr, r.pwr, r.hints, r.scopeHint, r.atu, r.undone = 0, "", 0, 0, nil, "", 0, false
+		r.reset()
 		r.mu.Unlock()
 		if was && r.Keyed != nil {
 			r.Keyed(false)
@@ -542,6 +614,14 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			r.say("Empfang nicht bestätigt: %v", e)
 			return
 		}
+		r.mu.Lock()
+		w := r.after.w
+		r.mu.Unlock()
+		if w != 0 {
+			if e := b.set(append([]byte{0x14, 0x0A}, civLevel((w*255+50)/100)...)...); e != nil {
+				r.say("Leistung nicht zurückgestellt: %v", e)
+			}
+		}
 		scope.stop(b)
 	}()
 	r.say("verbunden an %s, CI-V-Adresse %02Xh", r.Port, r.Addr)
@@ -556,7 +636,13 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 	}
 	fatal := func(e error) bool { return e != nil && !errors.Is(e, errRefused) }
 	var keyedAt time.Time // when we keyed; zero = we did not
+	var tuner time.Time   // when the antenna tuner was started, zero if it is not working
+	stopped := false      // it was told to stop, the server waits for the end
 	r.mu.Lock()
+	if r.wantPwr == 0 {
+		r.wantPwr = r.after.w // the last session could not restore it
+		r.after.after(0, r.wantPwr)
+	}
 	gen := r.keyGen // the last request that was tried or taken back
 	r.mu.Unlock()
 	watch := guards()
@@ -596,15 +682,40 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			if !key && !r.tx && r.Keyed != nil {
 				r.Keyed(false) // never seen transmitting, so there is no edge to tell of
 			}
+			if key { // told above; a second end would be taken for that of an antenna tuner started since
+				r.mu.Lock()
+				r.tx = false
+				r.mu.Unlock()
+			}
 			key = false
 		}
 
+		r.mu.Lock()
+		off := r.atu == 2
+		if off {
+			r.atu = 0
+			stopped = stopped || r.undone || !tuner.IsZero()
+			r.undone = false
+		}
+		if r.atu == 1 && r.tx { // somebody transmits at the radio; its end is reported anyway
+			r.atu = 0
+		}
+		r.mu.Unlock()
+		if off {
+			if err = b.set(0x1C, 0x01, 0x00); fatal(err) {
+				return err
+			}
+		}
 		// Never retune a transmitting radio.
 		r.mu.Lock()
 		idle := !r.tx && keyedAt.IsZero()
-		hz, mode, pwr := r.wantHz, r.wantMode, r.wantPwr
+		hz, mode, pwr, atu := r.wantHz, r.wantMode, r.wantPwr, 0
 		if idle {
+			atu, r.atu = r.atu, 0
 			r.wantHz, r.wantMode, r.wantPwr = 0, "", 0
+			if pwr != 0 {
+				r.pwr = pwr
+			}
 			// Taken as done, so that Follow compares with the newest wish. If the
 			// radio refuses, the poll below finds it elsewhere and tells the slice.
 			if hz != 0 {
@@ -639,6 +750,14 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 				if err = step(b.set(append([]byte{0x14, 0x0A}, civLevel((pwr*255+50)/100)...)...), "Leistung"); err != nil {
 					return err
 				}
+				r.mu.Lock()
+				r.after.wrote(pwr)
+				r.mu.Unlock()
+			}
+			if !key && atu == 0 && n%3 == 0 {
+				if err = r.tickControls(b); err != nil {
+					return err
+				}
 			}
 			if r.RX != nil && !key {
 				old := scope.hint
@@ -655,7 +774,7 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 				}
 			}
 			clear := true
-			if key || n%5 == 0 {
+			if atu == 1 || key || n%5 == 0 {
 				var blocks []string
 				for _, g := range watch {
 					on, sure, e := g.ask(b)
@@ -670,6 +789,25 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 				r.mu.Lock()
 				r.blocks, r.noSplit = blocks, watch[0].unknown
 				r.mu.Unlock()
+			}
+			if atu == 1 && !key { // it transmits: only where the slice is
+				ok, err := r.inPlace(b)
+				if err != nil {
+					return err
+				}
+				ok = ok && clear // split and the like, as for PTT
+				if ok && !refused {
+					if err = step(b.set(0x1C, 0x01, 0x02), "Tuner"); err != nil {
+						return err
+					}
+				}
+				if !ok || refused {
+					if r.Keyed != nil {
+						r.Keyed(false)
+					}
+				} else {
+					tuner = time.Now()
+				}
 			}
 			if n%15 == 0 {
 				r.openLine(p)
@@ -730,6 +868,21 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 		}
 
 		// Before the dial: the server ignores that during a transmission.
+		if stopped && !now {
+			edge, stopped, tuner = true, false, time.Time{}
+		}
+		if !tuner.IsZero() && !now {
+			edge = false // the end is told when the tuner is ready, it may key more than once
+			if time.Since(tuner) > 600*time.Millisecond {
+				d, e := b.ask(0x1C, 0x01)
+				if fatal(e) {
+					return e
+				}
+				if edge = len(d) != 1 || d[0] != 2; edge {
+					tuner = time.Time{}
+				}
+			}
+		}
 		if edge && r.Keyed != nil {
 			r.Keyed(now)
 		}
@@ -739,7 +892,7 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 			if err != nil {
 				return err
 			}
-			if n%8 == 0 || pwr != 0 {
+			if n%3 == 0 || pwr != 0 {
 				d, e := b.ask(0x14, 0x0A)
 				if fatal(e) {
 					return e

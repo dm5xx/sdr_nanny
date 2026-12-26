@@ -65,6 +65,8 @@ type Server struct {
 	pans     map[int]*pan
 	nextH    uint32
 	txBy     *session // who keyed
+	tuned    *tuning  // a TUNE is on the air
+	atuOf    *atuRun  // its antenna tuner is working
 	txT      *TRX     // which transceiver is keyed
 	tail     int      // counts key changes
 	ending   int      // the tail value whose release is under way
@@ -236,7 +238,11 @@ type SourceInfo struct {
 type TRXInfo struct {
 	Name, State, Mic string
 	Online, TX       bool
+	Power            int      // percent, 0 = unknown
+	Drive            int      // percent, -1 = it has no such control
+	Audio            *float64 // level of the audio in dB, nil = nothing to set
 	Hints            []string
+	Map              []MappingInfo // what AetherSDR's controls do here
 }
 
 func (s *Server) Info() Info {
@@ -249,7 +255,17 @@ func (s *Server) Info() Info {
 			AutoGain: r.autoGain, PeakDBFS: math.Float64frombits(r.peak.Load()), Blocks: r.wb.Blocks.Load(), Lost: r.wb.Lost.Load()})
 	}
 	for _, t := range s.trxs {
-		o := TRXInfo{Name: t.Name, State: t.rig.State(), Online: t.up, TX: t.TX, Hints: t.rig.Hints()}
+		o := TRXInfo{Name: t.Name, State: t.rig.State(), Online: t.up, TX: t.TX, Drive: -1, Hints: t.rig.Hints()}
+		if d, ok := t.rig.(Driver); ok {
+			o.Drive = d.Drive()
+		}
+		if t.levelled() {
+			db := 20 * math.Log10(float64(t.mic.gain))
+			o.Audio = &db
+		}
+		if t.TX && t.up {
+			o.Map = t.mappings()
+		}
 		if t.mic != nil {
 			o.Mic = t.mic.out.State()
 		}

@@ -5,12 +5,15 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // fakeIcom answers CI-V like the radio, with the echo of a one-wire bus.
 type fakeIcom struct {
+	ctl           map[string][]byte // controls by command
+	at            byte              // antenna tuner
 	mu            sync.Mutex
 	in, out       []byte
 	addr          byte
@@ -112,6 +115,18 @@ func (f *fakeIcom) Write(b []byte) (int, error) {
 		}
 	case c[0] == 0x14 && c[1] == 0x09:
 		get(2, civLevel(170)...) // 700 Hz
+	case f.ctl != nil && f.ctl[string(c[:min(len(c), 2)])] != nil:
+		if !get(2, f.ctl[string(c[:2])]...) {
+			f.ctl[string(c[:2])] = bytes.Clone(c[2:])
+			ans(0xFB)
+		}
+	case c[0] == 0x1C && c[1] == 1:
+		if !get(2, f.at) {
+			if f.at = c[2]; f.at == 2 {
+				f.tx = 1
+			}
+			ans(0xFB)
+		}
 	case c[0] == 0x15 && c[1] == 0x02:
 		get(2, civLevel(int(f.sm))...)
 	case c[0] == 0x27 && c[1] == 0x10:
@@ -270,6 +285,85 @@ func TestIcomFollows(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A session that ends during a TUNE leaves the power as it was.
+func TestIcomPowerAfter(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.r.PowerAfter(80)
+	b.r.SetPower(10)
+	b.radio("abgesenkt", func(f *fakeIcom) bool { return f.level == 26 })
+	b.end()
+	b.radio("zurückgestellt", func(f *fakeIcom) bool { return f.level == 204 && f.tx == 0 })
+}
+
+func TestIcomPowerOwed(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.r.PowerAfter(80)
+	b.r.SetPower(10)
+	b.radio("abgesenkt", func(f *fakeIcom) bool { return f.level == 26 })
+	b.f.with(func() { b.f.dead = true })
+	b.wait("weg", func() bool { return !b.r.Online() })
+	b.r.SetPower(80)
+	b.r.PowerAfter(0)
+	b.f.with(func() { b.f.dead = false })
+	b.radio("zurückgestellt", func(f *fakeIcom) bool { return f.level == 204 })
+}
+
+// The end by the time limit is told once: a second one would free an antenna tuner started in between.
+func TestIcomTunerAfterLimit(t *testing.T) {
+	var ends atomic.Int32
+	b := startIcom(t, IcomModels[0], func(_ *fakeIcom, r *Icom) {
+		r.TXLimit = 600 * time.Millisecond
+		r.Keyed = func(on bool) {
+			if !on && ends.Add(1) == 1 {
+				r.AntennaTuner(true)
+			}
+		}
+	})
+	b.r.PTT(true)
+	b.radio("Tuner arbeitet", func(f *fakeIcom) bool { return f.at == 2 })
+	time.Sleep(time.Second)
+	if n := ends.Load(); n != 1 {
+		t.Errorf("%d-mal Ende gemeldet, während der Tuner sendet", n)
+	}
+	b.f.with(func() { b.f.at, b.f.tx = 1, 0 })
+	b.wait("fertig", func() bool { return ends.Load() == 2 })
+}
+
+func TestIcomControls(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.f.with(func() {
+		b.f.ctl = map[string][]byte{"\x14\x0B": civLevel(128), "\x16\x44": {1}, "\x14\x0E": civLevel(191), "\x16\x45": {0}, "\x14\x15": civLevel(0)}
+	})
+	b.wait("gelesen", func() bool {
+		c := b.r.Controls()
+		return len(c) == 5 && c["miclevel"] == 50 && c["speech_processor_enable"] == 1 && c["speech_processor_level"] == 2
+	})
+	b.r.SetControl("mon", 1)
+	b.r.SetControl("miclevel", 100)
+	b.r.SetControl("speech_processor_level", 0)
+	b.radio("gesetzt", func(f *fakeIcom) bool {
+		return f.ctl["\x16\x45"][0] == 1 && bytes.Equal(f.ctl["\x14\x0B"], civLevel(255)) && bytes.Equal(f.ctl["\x14\x0E"], civLevel(64)) && f.tx == 0
+	})
+}
+
+func TestIcomTuner(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.r.Follow(7100000, "LSB")
+	b.r.AntennaTuner(true)
+	b.radio("Tuner arbeitet", func(f *fakeIcom) bool { return f.at == 2 })
+	time.Sleep(time.Second)
+	b.f.with(func() { b.f.at, b.f.tx = 1, 0 })
+	b.wait("fertig", func() bool { b.r.mu.Lock(); defer b.r.mu.Unlock(); return !b.r.tx })
+	b.f.with(func() { b.f.split = 1 })
+	b.r.AntennaTuner(true)
+	time.Sleep(time.Second)
+	b.f.with(func() {
+		if b.f.at != 1 {
+			t.Error("Tuner trotz Split gestartet")
+		}
+	})
 }
 
 func TestIcomKeys(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"rx888flex/dsp"
+	"rx888flex/flex"
 )
 
 // Out is the rate of the real stream handed to the receiver chain. The
@@ -47,6 +48,7 @@ type Radio struct {
 	carrier float64 // transmit
 	gain    int
 	power   int // percent of full output
+	drive   int // percent of full scale of the samples
 	key     bool
 	pressed bool      // PTT was accepted and Keyed has not told the end yet
 	began   time.Time // of the current transmission; only used by Run
@@ -71,7 +73,7 @@ func New(ip string) *Radio {
 	if strings.EqualFold(ip, "auto") {
 		ip = ""
 	}
-	return &Radio{IP: ip, Ctrl: CtrlPort, Stream: StreamPort, Antenna: 1, TXAntenna: 1, TXLimit: 3 * time.Minute, state: "nicht verbunden", center: 14.1e6, power: 20,
+	return &Radio{IP: ip, Ctrl: CtrlPort, Stream: StreamPort, Antenna: 1, TXAntenna: 1, TXLimit: 3 * time.Minute, state: "nicht verbunden", center: 14.1e6, power: 20, drive: 100,
 		wake: make(chan struct{}, 1), mod: newModulator(), rec: newRecorder(), beats: make(chan beat, 256)}
 }
 
@@ -205,10 +207,65 @@ func (r *Radio) Online() bool                  { r.mu.Lock(); defer r.mu.Unlock(
 func (r *Radio) Dial() (float64, string, bool) { return 0, "", false } // it has no knobs
 func (r *Radio) Power() int                    { r.mu.Lock(); defer r.mu.Unlock(); return r.power }
 func (r *Radio) SetPower(p int)                { r.mu.Lock(); r.power = min(max(p, 1), 100); r.mu.Unlock(); r.kick() }
-func (r *Radio) Hints() []string               { return nil }
 
-// drive is the radio's setting for a share of full output, which goes with its square.
-func drive(percent int) uint32 { return uint32(math.Round(255 * math.Sqrt(float64(percent)/100))) }
+// Drive is the level of the samples in percent. Power is the radio's own setting on top of it.
+func (r *Radio) Drive() int { r.mu.Lock(); defer r.mu.Unlock(); return r.drive }
+func (r *Radio) SetDrive(p int) {
+	r.mu.Lock()
+	r.drive = min(max(p, 0), 100)
+	r.mod.setDrive(float32(r.drive) / 100)
+	r.mu.Unlock()
+}
+
+// Controls are those of AetherSDR that the modulator offers: the radio itself has none.
+func (r *Radio) Controls() map[string]int {
+	m := r.mod
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	step := int(math.Round(20*math.Log10(float64(m.proc))/procStep)) - 1
+	if step >= 0 {
+		m.step = step
+	}
+	return map[string]int{flex.Proc: min(step+1, 1), flex.ProcLevel: m.step, flex.FilterLow: int(m.lo), flex.FilterHigh: int(m.hi)}
+}
+
+func (r *Radio) SetControl(name string, v int) {
+	m := r.mod
+	c := r.Controls()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	on := c[flex.Proc] == 1
+	switch name {
+	case flex.Proc:
+		on = v != 0
+	case flex.ProcLevel:
+		m.step = min(max(v, 0), 2)
+	case flex.FilterLow:
+		m.lo = min(max(float64(v), 100), m.hi-500)
+	case flex.FilterHigh:
+		m.hi = max(min(float64(v), 5000), m.lo+500)
+	}
+	if m.proc = 1; on {
+		m.proc = float32(math.Pow(10, procStep*float64(m.step+1)/20))
+	}
+}
+
+const procStep = 3.0 // dB of the speech processor for NOR, twice for DX, three times for DX+
+
+func (r *Radio) Effect(name string) string {
+	return map[string]string{
+		flex.Proc:      "Sprachprozessor in SDR-Nanny: 3, 6 oder 9 dB mehr vor dem Begrenzer (NOR, DX, DX+); bei Digimodes aus",
+		flex.FilterLow: "Sendefilter in SDR-Nanny für USB und LSB, 100 bis 5000 Hz; Digimodes immer 80 bis 3500 Hz",
+	}[name]
+}
+
+// Digital tells before a transmission whether its audio comes from a program.
+func (r *Radio) Digital(on bool) { r.mod.setLevel(on) }
+
+func (r *Radio) Hints() []string { return nil }
+
+// driveByte is the radio's setting for a share of full output, which goes with its square.
+func driveByte(percent int) uint32 { return uint32(math.Round(255 * math.Sqrt(float64(percent)/100))) }
 
 // Write, Reset: the transmit audio.
 func (r *Radio) Write(x []float32) { r.rec.in(x); r.mod.write(x) }
@@ -468,7 +525,7 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 				ant = wa
 			}
 		}
-		d := drive(wp)
+		d := driveByte(wp)
 		switch {
 		case key && !on:
 			// Order as ExpertSDR does it: frequency, signal path, drive, transmit.
@@ -588,13 +645,13 @@ func (r *Radio) sum(d time.Duration) {
 		out = fmt.Sprintf("Leistungsanzeige des Geräts %d", f)
 	}
 	r.mu.Lock()
-	power, socket := r.power, r.TXAntenna
+	power, level, socket := r.power, r.drive, r.TXAntenna
 	r.mu.Unlock()
 	r.mod.mu.Lock()
 	gaps, over := r.mod.gaps, r.mod.over
 	r.mod.mu.Unlock()
-	log.Printf("[sunsdr] Sendung %.1f s an Buchse %d: %d Pakete, Aussteuerung %d %%, Leistung %d %%, %s, Ton %d-mal ausgegangen, %d ms verworfen",
-		d.Seconds(), socket, r.pkts.Load(), r.loud.Load()/10, power, out, gaps, over*1000/micRate)
+	log.Printf("[sunsdr] Sendung %.1f s an Buchse %d: %d Pakete, Aussteuerung %d %%, Leistung %d %%, Drive %d %%, %s, Ton %d-mal ausgegangen, %d ms verworfen",
+		d.Seconds(), socket, r.pkts.Load(), r.loud.Load()/10, power, level, out, gaps, over*1000/micRate)
 	r.rec.save()
 }
 

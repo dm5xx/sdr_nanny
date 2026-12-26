@@ -57,6 +57,16 @@ and Einstellungen all change `SettingsPage` (`put`) and share its footer. The ma
 - Scope lines (`27 00`) stream in between CAT answers: `civBus.frame` takes them out, `drain` cannot wait for silence, and
   the session reads (`pump`) instead of sleeping. The scope output is switched off only after receive is confirmed.
 - `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.
+- SunSDR transmit level: the samples go out at full scale like ExpertSDR's, power is only the radio's byte 0x17, `Drive` scales the samples.
+  Audio from DAX (`Digital`) is levelled in `modulator.leveller`, because AetherSDR halves what WSJT-X sends (`TciTxGain` 0.5).
+- Controls (`flex/mapping.go`): what AetherSDR has a control for is worked only there (user decision 2026-12-26); the card in the window
+  (`TRXCard`) has only what it lacks (Drive; audio level of FTDX10/Icom) and the table `TRX.mappings`. `Mapper` = true values and setters
+  of a rig; a control nobody has is answered with its true state. `miclevel` is ignored with the PC microphone: AetherSDR levels that itself.
+- TUNE and ATU (`flex/tune.go`): TUNE is an ordinary transmission (tone through the audio path, key in CW), 15 s, power restored only after
+  `Keyed(false)`, and owed by the driver until the radio has it, over a lost link and the program end (`PowerAfter`, `rig.leave`). `atuOf` blocks every key until the driver
+  reports `Keyed(false)`, which every `AntennaTuner(true)` must end in, also one taken back. VOX stays refused on purpose.
+- Percent options are
+  sliders everywhere (`Level`), each control has a `Hint`. The wheel never moves a slider.
 - SIMD code in methods crashed the Go compiler: the loops live in free functions.
 - `sound` never falls back to another playback device.
 

@@ -177,6 +177,7 @@ func define(fs *flag.FlagSet) *program {
 	sunTX := fs.Bool("sunsdr-tx", false, "Senden über den SunSDR2 PRO erlauben")
 	sunLimit := fs.Int("sunsdr-tx-limit", 180, "längste Sendedauer in Sekunden")
 	sunPower := fs.Int("sunsdr-power", 20, "Sendeleistung beim Start in Prozent der Höchstleistung")
+	sunDrive := fs.Int("sunsdr-drive", 100, "Aussteuerung des Senders (Drive) beim Start in Prozent")
 	sunMic := fs.Float64("sunsdr-audio-gain", 0, "Pegel des Sende-Audios in dB")
 	sunGain := fs.String("sunsdr-gain", "0", "Abschwächer/Vorverstärker des SunSDR in dB: -20, -10, 0 oder 10")
 	sunTrim := fs.Float64("sunsdr-trim", 0, "Pegelkorrektur des SunSDR in dB")
@@ -418,6 +419,7 @@ func define(fs *flag.FlagSet) *program {
 			r.TXLimit = time.Duration(min(max(*sunLimit, 5), 600)) * time.Second
 			r.Ready, r.Keyed = t.Ready, t.Keyed
 			r.SetPower(*sunPower)
+			r.SetDrive(*sunDrive)
 			t.SetRig(r)
 			if *sunTX {
 				t.SetMic(r, *sunMic, sunsdr.Delay)

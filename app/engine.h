@@ -17,6 +17,8 @@ public:
 
     void setGain(const QString &name, double db);
     void setAutoGain(const QString &name);
+    void setDrive(const QString &name, int percent);
+    void setAudio(const QString &name, int db);
 
     // One-shot calls of the same program. An empty object and *error on failure.
     QJsonObject describe(QString *error) const;

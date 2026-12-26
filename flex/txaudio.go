@@ -31,7 +31,7 @@ type Mic interface {
 
 type txAudio struct {
 	out   Mic
-	gain  float32
+	gain  float32       // guarded by Server.mu
 	delay time.Duration // audio still on its way to the transmitter at unkey
 
 	// about the current transmission, for the log; guarded by Server.mu
@@ -86,8 +86,10 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 	}
 	s.mu.Lock()
 	x, t := s.txBy, s.txT
-	ok := x != nil && t != nil && t.mic != nil && x.peer.Equal(from) && id&^1 == x.txStream() && (pcc == pccOpus && !x.txDax && x.mic == "PC" || pcc != pccOpus && x.txDax && x.daxTx == 2)
+	ok := s.tuned == nil && x != nil && t != nil && t.mic != nil && x.peer.Equal(from) && id&^1 == x.txStream() && (pcc == pccOpus && !x.txDax && x.mic == "PC" || pcc != pccOpus && x.txDax && x.daxTx == 2)
+	var gain float32
 	if x != nil && t != nil && t.mic != nil && x.peer.Equal(from) {
+		gain = t.mic.gain
 		if ok {
 			t.mic.got++
 		} else {
@@ -141,7 +143,7 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 		if v != v || v > 8 || v < -8 { // never send garbage on the air
 			v = 0
 		}
-		y[i] = v * a.gain
+		y[i] = v * gain
 		peak = max(peak, y[i], -y[i])
 	}
 	s.mu.Lock()

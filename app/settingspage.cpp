@@ -97,7 +97,7 @@ QWidget *SettingsPage::group(const QJsonObject &g) {
         e->setObjectName(f["Key"].toString());
         e->setAccessibleName(f["Label"].toString());
         h->addWidget(e, 0, Qt::AlignVCenter);
-        auto unit = label(f["Unit"].toString(), "small"); // also empty: the fields stay in line
+        auto unit = label(qobject_cast<Level *>(e) ? QString() : f["Unit"].toString(), "small"); // also empty: the fields stay in line
         unit->setFixedWidth(30);
         h->addWidget(unit);
         card->box->addLayout(h);
@@ -117,6 +117,13 @@ QWidget *SettingsPage::editor(const QJsonObject &f) {
         return t;
     }
     auto options = f["Options"].toArray();
+    if (f["Unit"].toString() == "%") {
+        auto l = new Level({}, {}, "%", 0, 100);
+        l->setFixedWidth(280);
+        l->show(now.toInt());
+        connect(l, &Level::moved, this, [this, key](int v) { set(key, QString::number(v)); });
+        return l;
+    }
     if (kind == Text && options.isEmpty()) {
         auto e = new QLineEdit(now);
         e->setFixedWidth(280);

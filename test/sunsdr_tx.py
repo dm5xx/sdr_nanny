@@ -48,7 +48,7 @@ s = Sun(); r = s
 print("1. Freigabe")
 q = subprocess.run([BIN, "-ip", HOST, "-sunsdr-tx", "-web", "", "-sim"], stderr=subprocess.PIPE, text=True, timeout=10)
 check(q.returncode != 0 and "sunsdr-tx braucht sunsdr" in q.stderr, "sunsdr-tx ohne sunsdr wird abgelehnt")
-p, lines = start("-sunsdr-tx", "-sunsdr-tx-limit", "5", "-sunsdr-power", "25")
+p, lines = start("-sunsdr-tx", "-sunsdr-tx-limit", "5", "-sunsdr-power", "25", "-sunsdr-drive", "50")
 a = client(); S = f"slice {a.sid}"
 check("model=FLEX-6700," in a.info and "num_tx=1" in a.info, "meldet sich als Sender")
 check(a.obj[S].get("txant") == "SUNSDR" and lock(a) == "READY", "Sendeantenne SUNSDR, Interlock READY")
@@ -72,7 +72,7 @@ check(abs(per - 5.12) < .02, f"Takt {per:.3f} ms, 95 % innerhalb {j:.1f} ms")
 def ton(name, side):
     z = samples([x for x in s.iq if x[1]]); i = np.nonzero(np.abs(z) > .05)[0]; z = z[i[0]:i[-1]]; c = z[len(z)//4:len(z)*3//4]
     fr, f = spectrum(c); hz = fr[f.argmax()]; img = f[np.abs(fr - -hz) < 60].max(); lo = np.abs(z[400:-400]).min()
-    check(abs(hz - side * 1000) < 3 and abs(f.max() + 6) < .5, f"{name}: Ton bei {hz:+.0f} Hz im Basisband (soll {side * 1000:+d}), {f.max():.1f} dBFS")
+    check(abs(hz - side * 1000) < 3 and abs(f.max() + 6.2) < .5, f"{name}: Ton bei {hz:+.0f} Hz im Basisband (soll {side * 1000:+d}), {f.max():.1f} dBFS")
     check(f.max() - img > 60, f"{name}: anderes Seitenband {f.max() - img:.0f} dB darunter"); check(lo > .3, f"{name}: {len(z) / TXRATE:.2f} s ohne Aussetzer")
 ton("USB", -1)
 a.cmd(f"slice set {a.sid} mode=LSB"); a.cmd(f"slice tune {a.sid} 7.100000"); time.sleep(.5); s.iq.clear(); n = len(s.log); key(a); dax(a, 1000, 1.2); unkey(a); time.sleep(.4)
@@ -94,13 +94,23 @@ unkey(a); check(wait(lambda: s.ant == 2, 2), "danach wieder Empfang auf Buchse 2
 check(any("Tonpakete, Spitze" in l for l in lines) and any("Aussteuerung" in l and "Buchse 1" in l for l in lines), "Protokoll nennt Ton und Aussteuerung")
 a.cmd("transmit set dax=0"); key(a); dax(a, 1000, .5); unkey(a); check(wait(lambda: any("DAX beim Senden aus" in l for l in lines), 2), "verworfener Ton wird erklärt"); a.cmd("transmit set dax=1")
 key(a); time.sleep(.3); unkey(a); check(wait(lambda: any("keinen Ton geschickt" in l for l in lines), 2), "fehlender Ton wird gemeldet")
+print("3b. Abstimmen und Zuordnung der Regler")
+a.cmd("transmit set tunepower=9"); time.sleep(.3); n = len(s.log); s.iq.clear(); a.cmd("transmit tune 1"); check(wait(lambda: s.keyed, 2), "TUNE tastet das Gerät"); time.sleep(1)
+o = [x[1][0] for x in ops(n) if x[0] == 0x17]; check(o and set(o) == {77}, f"mit der Tune Power 9 % = 77: {o}"); check(a.obj["transmit"].get("tune") == "1", "AetherSDR sieht TUNE")
+a.cmd("transmit tune 0"); check(wait(lambda: not s.keyed, 2), "TUNE aus schaltet auf Empfang"); time.sleep(.4)
+z = samples([x for x in s.iq if x[1]]); c = z[len(z)//3:len(z)*4//5]; fr, f = spectrum(c); check(abs(abs(fr[f.argmax()]) - 1500) < 3 and np.abs(c).min() > .45, f"gleichmäßiger Träger, {np.abs(c).min():.2f}")
+check(a.obj["transmit"].get("tune") == "0" and a.obj["transmit"].get("rfpower") == "100", "danach wieder die normale Leistung")
+a.cmd("transmit set filter_low=300 filter_high=2400"); a.cmd("transmit set speech_processor_enable=1"); a.cmd("transmit set vox_enable=1"); a.cmd("transmit set mon=1"); time.sleep(.4); q = a.obj["transmit"]
+check((q.get("lo"), q.get("hi"), q.get("speech_processor_enable")) == ("300", "2400", "1"), "Sendefilter und PROC übernommen")
+check((q.get("vox_enable"), q.get("sb_monitor")) == ("0", "0") and not s.keyed, "VOX und MON springen zurück"); a.cmd("transmit set speech_processor_enable=0 filter_low=150 filter_high=2850")
+a.cmd("atu start", None); time.sleep(.3); check(not s.keyed, "ATU ohne Tuner tut nichts")
 print("4. CW")
 a.cmd(f"slice set {a.sid} mode=CW"); a.cmd("cwx wpm 20"); time.sleep(.4); s.iq.clear(); a.cmd('cwx send "PARIS" 1'); check(wait(lambda: s.keyed, 2), "CW-Text tastet das Gerät")
 check(wait(lambda: not s.keyed, 6), "und schaltet danach auf Empfang"); z = samples([x for x in s.iq if x[1]]); e = np.abs(z)
-up = np.nonzero(np.diff((e > .45).astype(int)))[0] / TXRATE * 1000; d = np.diff(up)[::2] / 60
+up = np.nonzero(np.diff((e > .25).astype(int)))[0] / TXRATE * 1000; d = np.diff(up)[::2] / 60
 want = [len(c) for c in ".--. .- .-. .. ...".split()]; marks = [1 if c == "." else 3 for w in ".--. .- .-. .. ...".split() for c in w]
 check(len(d) == sum(want) and np.abs(d - marks).max() < .35, f"PARIS: {len(d)} Zeichen-Elemente, größte Abweichung {np.abs(d - marks).max() * 60 if len(d) == len(marks) else -1:.0f} ms")
-check(np.abs(z.imag).max() < 1e-6 and .88 < e.max() < .92, f"Träger auf der Sendefrequenz, Spitze {e.max():.2f}")
+check(np.abs(z.imag).max() < 1e-6 and .48 < e.max() < .51, f"Träger auf der Sendefrequenz, Spitze {e.max():.2f}")
 check(np.abs(np.diff(e)).max() < .02, "weiche Flanken")
 a.cmd(f"slice set {a.sid} mode=USB"); time.sleep(.3)
 

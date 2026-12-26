@@ -481,6 +481,8 @@ func (x *session) cwCmd(f []string) (code int, after []func()) {
 			s.cw.setHang(int(n))
 		}
 		after = append(after, x.cwStatus)
+	default: // sidetone, iambic, break-in: the keyer is ours and has none of them
+		after = append(after, x.transmit)
 	}
 	return
 }

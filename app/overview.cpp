@@ -1,5 +1,6 @@
 #include "overview.h"
 
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLocale>
 #include <QPushButton>
@@ -39,12 +40,15 @@ SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {
     v->addWidget(over = label(tr("Der Wandler übersteuert. Verstärkung verringern."), "error", true));
     v->addLayout(pair(tr("Verworfene Daten"), loss = label(QStringLiteral("–"), "small")));
     auto h = new QHBoxLayout;
-    h->addWidget(gainText = label({}, "strong"), 1);
+    h->addWidget(gainText = label({}, "strong"));
+    h->addWidget(new Hint(tr("Verstärkung vor dem Wandler, für alle Slices dieses Empfängers. Derselbe Wert wie „RF Gain“ in AetherSDR. "
+                             "Die Automatik hält den Spitzenpegel in einem günstigen Bereich.")));
+    h->addStretch();
     h->addWidget(label(tr("Automatik"), "small"));
     h->addWidget(automatic = new Toggle);
     automatic->setAccessibleName(tr("Verstärkung automatisch"));
     v->addLayout(h);
-    v->addWidget(slider = new QSlider(Qt::Horizontal));
+    v->addWidget(slider = new Slider);
     slider->setAccessibleName(tr("Verstärkung in dB"));
     slider->setRange(s["Lo"].toInt(), s["Hi"].toInt());
     box->addWidget(controls);
@@ -86,6 +90,79 @@ void SourceCard::show(const QJsonObject &s) {
     slider->setValue(int(std::lround(s["Gain"].toDouble())));
     gainText->setText(tr("Verstärkung  %1 dB").arg(slider->value()));
     automatic->setChecked(s["AutoGain"].toBool());
+}
+
+// Only what AetherSDR has no control for is worked here; the table tells where everything else is.
+TRXCard::TRXCard(const QJsonObject &t) : Card(tr("Sender %1").arg(t["Name"].toString())) {
+    top->addWidget(allowed = new Pill);
+    box->addWidget(state = label({}, "small", true));
+    box->addWidget(mic = label({}, "small", true));
+    box->addWidget(drive = new Level(tr("Drive"), tr("Aussteuerung des Sendesignals. 100 % ist volle Aussteuerung, wie bei ExpertSDR. Halber Drive ergibt etwa ein Viertel der Leistung. "
+        "Bei Digimodes gleicht das Programm den Pegel aus WSJT-X und AetherSDR von selbst aus, dort zählt nur dieser Regler. In AetherSDR gibt es ihn nicht. "
+        "Die Leistung stellst du dort mit „RF Power“. Der Startwert steht in den Einstellungen."), "%", 0, 100));
+    box->addWidget(audio = new Level(tr("Audio-Pegel"), tr("Pegel des Tons auf dem Weg zum Gerät, für Digimodes und PC-Mikrofon. Bei Digimodes so weit zurücknehmen, dass die ALC am Gerät nicht anspricht. "
+        "In AetherSDR gibt es diesen Regler nicht. Der Startwert steht in den Einstellungen."), "dB", -40, 20));
+    box->addWidget(hints = label({}, "warn", true));
+    more = new QPushButton(tr("Zuordnung der Regler"));
+    more->setCheckable(true);
+    box->addWidget(more, 0, Qt::AlignLeft);
+    box->addWidget(mapped = new QWidget);
+    mapped->hide();
+    connect(more, &QPushButton::toggled, mapped, &QWidget::setVisible);
+    connect(drive, &Level::moved, this, &TRXCard::driveMoved);
+    connect(audio, &Level::moved, this, &TRXCard::audioMoved);
+}
+
+void TRXCard::showMap(const QJsonArray &map) {
+    if (map == shown)
+        return;
+    shown = map;
+    qDeleteAll(mapped->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+    delete mapped->layout();
+    auto g = new QGridLayout(mapped);
+    g->setContentsMargins(0, 4, 0, 0);
+    g->setHorizontalSpacing(14);
+    g->setVerticalSpacing(6);
+    g->setColumnStretch(1, 1);
+    const struct { QString title; Pill::Kind kind; } parts[] = {
+        {tr("In AetherSDR bedienen"), Pill::Good}, {tr("Hier auf der Karte"), Pill::Warning}, {tr("Ohne Funktion"), Pill::Neutral}};
+    int row = 0;
+    for (int where = 0; where < 3; where++) {
+        bool first = true;
+        for (const auto &x : map) {
+            const auto m = x.toObject();
+            if (m["Where"].toInt() != where)
+                continue;
+            if (first)
+                g->addWidget(new Pill(parts[where].title, parts[where].kind), row++, 0, 1, 2, Qt::AlignLeft);
+            first = false;
+            g->addWidget(label(m["Control"].toString(), "field"), row, 0, Qt::AlignTop);
+            g->addWidget(label(m["Effect"].toString(), "small", true), row++, 1);
+        }
+    }
+}
+
+void TRXCard::show(const QJsonObject &t) {
+    const bool tx = t["TX"].toBool(), ready = tx && t["Online"].toBool();
+    allowed->set(tx ? tr("Senden erlaubt") : tr("Senden gesperrt"), tx ? Pill::Bad : Pill::Neutral);
+    const auto say = [](QLabel *l, const QString &s) {
+        l->setText(s);
+        l->setVisible(!s.isEmpty());
+    };
+    say(state, t["State"].toString());
+    say(mic, t["Mic"].toString());
+    QStringList h;
+    for (const auto &x : t["Hints"].toArray())
+        h << "⚠  " + x.toString();
+    say(hints, h.join('\n'));
+    drive->setVisible(ready && t["Drive"].toInt(-1) >= 0);
+    drive->show(t["Drive"].toInt());
+    audio->setVisible(t["Audio"].isDouble());
+    audio->show(int(std::lround(t["Audio"].toDouble())));
+    const auto map = t["Map"].toArray();
+    showMap(map);
+    more->setVisible(!map.isEmpty());
+    mapped->setVisible(!map.isEmpty() && more->isChecked());
 }
 
 Overview::Overview() {
@@ -175,23 +252,20 @@ void Overview::show(const QJsonObject &info, const QJsonArray &slices) {
 }
 
 void Overview::showTRX(const QJsonArray &trx) {
-    if (trx == trxShown)
-        return;
-    trxShown = trx;
-    qDeleteAll(trxCards);
-    trxCards.clear();
+    if (trx.isEmpty()) {
+        qDeleteAll(trxCards);
+        trxCards.clear();
+    }
     for (const auto &x : trx) {
         const auto t = x.toObject();
-        auto c = new Card(tr("Sender %1").arg(t["Name"].toString()));
-        const bool tx = t["TX"].toBool();
-        c->top->addWidget(new Pill(tx ? tr("Senden erlaubt") : tr("Senden gesperrt"), tx ? Pill::Bad : Pill::Neutral));
-        for (const char *k : {"State", "Mic"})
-            if (const auto s = t[QLatin1String(k)].toString(); !s.isEmpty())
-                c->box->addWidget(label(s, "small", true));
-        for (const auto &hint : t["Hints"].toArray())
-            c->box->addWidget(label("⚠  " + hint.toString(), "warn", true));
-        trxBox->addWidget(c);
-        trxCards << c;
+        const auto name = t["Name"].toString();
+        auto &card = trxCards[name];
+        if (!card) {
+            trxBox->addWidget(card = new TRXCard(t));
+            connect(card, &TRXCard::driveMoved, this, [this, name](int percent) { emit drive(name, percent); });
+            connect(card, &TRXCard::audioMoved, this, [this, name](int db) { emit audio(name, db); });
+        }
+        card->show(t);
     }
 }
 

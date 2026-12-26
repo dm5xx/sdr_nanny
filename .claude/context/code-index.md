@@ -127,6 +127,10 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - Server: KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, hf, HasKiwi
 - halfBand: step
 
+### flex/mapping.go
+- types: Mapper, MappingInfo
+- TRX: controls, control, mappings
+
 ### flex/net.go
 - types: ifAddr
 - funcs: localAddrs, reuse
@@ -177,9 +181,16 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - Server: AddSource, tellAntennas, firstOnline, source, pick, pickFor, antennas
 
 ### flex/trx.go
-- types: Rig, TRX
-- Server: AddTRX, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, rejoin, key, unkey, release, cwMode, tickTRX
-- TRX: SetRig, SetMic, follow, name, Ready, arrive, Changed, Keyed
+- types: Rig, Driver, TRX
+- Server: AddTRX, SetAudio, SetDrive, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, rejoin, key, unkey, release, cwMode, tickTRX
+- TRX: SetRig, SetMic, levelled, follow, name, Ready, arrive, Changed, Keyed
+
+### flex/tune.go
+- types: AutoTuner, PowerKeeper, tuning, atuRun
+- funcs: keep
+- Server: tune, tuneOver, setPower, atu, atuOver, txOwner
+- tuning: tone, hush
+- session: atuStatus
 
 ### flex/txaudio.go
 - types: Mic, txAudio, upsampler
@@ -202,17 +213,23 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - funcs: civFreq, parseCivFreq, civLevel, parseCivLevel
 - civBus: drain, pump, frame, do, ask, set
 
+### rig/controls.go
+- types: controls, leave
+- funcs: procPercent, procStep
+- controls: Controls, SetControl, reset, tick, Effect
+- leave: after, wish, wrote
+
 ### rig/ftdx10.go
 Package rig drives a transceiver that follows the transmit slice.
 - types: FTDX10, keyLine
 - funcs: ask, dial
-- FTDX10: kick, Follow, PTT, Key, Power, SetPower, Hints, check, Online, Dial, State, Run, inPlace, session
+- FTDX10: kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, check, Online, Dial, State, Run, inPlace, session
 
 ### rig/icom.go
 - types: IcomModel, civMode, guard, civPort, Icom
 - funcs: sameMode, guards, hasData
 - guard: ask
-- Icom: say, kick, Follow, PTT, Key, Power, SetPower, Hints, Online, Dial, State, check, openLine, closeLine, Run, bus, unkey, poll, setMode, inPlace, session
+- Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, bus, unkey, poll, setMode, inPlace, session
 
 ### rig/scope.go
 - types: IcomRX, scopeRun
@@ -325,14 +342,14 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 - Out: Write, Reset, State, say, next, Run
 
 ### sunsdr/modulator.go
-- types: edge, modulator
+- types: edge, filter, modulator
 - funcs: newModulator, band
-- modulator: write, reset, trim, setMode, key, start, design, block, limited, packet, cwPacket
+- modulator: write, reset, trim, setMode, key, setDrive, setLevel, start, design, leveller, block, limited, packet, cwPacket
 
 ### sunsdr/radio.go
 - types: Radio, leveller, link, beat
-- funcs: New, front, drive
-- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Hints, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
+- funcs: New, front, driveByte
+- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
 - leveller: see
 - link: do, tune
 
@@ -367,6 +384,7 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - flex/owrx_test.go
 - flex/remote_test.go
 - flex/server_test.go
+- flex/tune_test.go
 - rig/ftdx10_test.go
 - rig/icom_test.go
 - rig/scope_test.go

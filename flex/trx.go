@@ -1,6 +1,7 @@
 package flex
 
 import (
+	"maps"
 	"math"
 	"time"
 )
@@ -18,6 +19,12 @@ type Rig interface {
 	Hints() []string // settings at the radio that should be changed
 }
 
+// Driver is a Rig that makes the signal itself: its level is a control of its own.
+type Driver interface {
+	Drive() int // percent of full scale
+	SetDrive(percent int)
+}
+
 // TRX is a transceiver behind the server; clients see it as a transmit antenna.
 type TRX struct {
 	Name string
@@ -26,9 +33,10 @@ type TRX struct {
 	s   *Server
 	rig Rig
 	mic *txAudio
-	up  bool   // guarded by Server.mu
-	pwr int    // last reported
-	led *slice // the slice the radio follows, guarded by Server.mu
+	up  bool           // guarded by Server.mu
+	pwr int            // last reported
+	ctl map[string]int // last reported controls, see Mapper
+	led *slice         // the slice the radio follows, guarded by Server.mu
 
 	remote bool // only the listening half of a Remote; not among Server.trxs
 }
@@ -45,6 +53,35 @@ func (t *TRX) SetRig(r Rig) { t.rig = r }
 // SetMic attaches the transmitter's audio input.
 func (t *TRX) SetMic(m Mic, gainDB float64, delay time.Duration) {
 	t.mic = &txAudio{out: m, gain: float32(math.Pow(10, gainDB/20)), delay: delay}
+}
+
+// SetAudio is the level in dB of the audio on its way to a transceiver, for digital modes and microphone.
+func (s *Server) SetAudio(name string, db float64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.trxs {
+		if t.Name == name && t.levelled() {
+			t.mic.gain = float32(math.Pow(10, min(max(db, -40), 20)/20))
+			return true
+		}
+	}
+	return false
+}
+
+// levelled tells whether the level of the audio is set here: not for a radio that levels it itself.
+func (t *TRX) levelled() bool { _, own := t.rig.(Driver); return !own && t.TX && t.up && t.mic != nil }
+
+// SetDrive is the window's control for a transmitter that makes the signal itself; AetherSDR has none for it.
+func (s *Server) SetDrive(name string, percent int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.trxs {
+		if d, ok := t.rig.(Driver); ok && t.Name == name && t.TX && t.up {
+			d.SetDrive(min(max(percent, 0), 100))
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) txSlice() *slice {
@@ -232,8 +269,12 @@ func (t *TRX) Keyed(on bool) {
 			t.mic.report(t.Name)
 		}
 		s.txBy, s.txT = nil, nil
+		s.tuneOver(t)
+		s.atuOver(t)
 		s.cw.flush()
 		s.rejoin(t)
+	} else if n := s.tuned; n != nil && n.t == t && n.cw && !n.over {
+		t.rig.Key(true)
 	}
 	s.interlocks()
 }
@@ -255,11 +296,14 @@ func (s *Server) key(x *session) bool {
 		return false
 	}
 	t := l.trx
-	if s.txT != nil && s.txT != t {
+	if s.txT != nil && s.txT != t || s.atuOf != nil || s.tuned != nil {
 		return false // never two transmitters at once
 	}
 	if t.mic != nil && s.txBy == nil {
 		t.mic.out.Reset()
+		if d, ok := t.mic.out.(interface{ Digital(bool) }); ok {
+			d.Digital(x.txDax)
+		}
 		t.mic.began, t.mic.got, t.mic.lost, t.mic.why, t.mic.peak = time.Now(), 0, 0, "", 0
 	}
 	if !t.rig.PTT(true) {
@@ -273,6 +317,10 @@ func (s *Server) key(x *session) bool {
 // unkey ends any transmission at once.
 func (s *Server) unkey() {
 	s.tail++
+	s.tuned.hush()
+	if n := s.atuOf; n != nil {
+		n.t.rig.(AutoTuner).AntennaTuner(false)
+	}
 	s.cw.flush()
 	for _, t := range s.trxs {
 		t.rig.PTT(false)
@@ -315,6 +363,8 @@ func (s *Server) tickTRX() {
 			if s.txT == t {
 				s.txOn.Store(false)
 				s.txBy, s.txT = nil, nil
+				s.tuneOver(t)
+				s.atuOver(t)
 				s.cw.flush()
 				s.rejoin(t)
 			}
@@ -332,8 +382,9 @@ func (s *Server) tickTRX() {
 				l.apply()
 			}
 		}
-		if p := t.rig.Power(); p != t.pwr {
-			t.pwr = p
+		c := t.controls(false)
+		if p := t.rig.Power(); s.tuned == nil && (p != t.pwr || !maps.Equal(c, t.ctl)) {
+			t.pwr, t.ctl = p, c
 			for x := range s.sessions {
 				x.transmit()
 			}

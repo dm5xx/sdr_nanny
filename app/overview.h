@@ -34,6 +34,26 @@ private:
     double blocks = -1, lost = 0;
 };
 
+class TRXCard : public Card {
+    Q_OBJECT
+public:
+    explicit TRXCard(const QJsonObject &trx);
+    void show(const QJsonObject &trx);
+
+signals:
+    void driveMoved(int percent);
+    void audioMoved(int db);
+
+private:
+    void showMap(const QJsonArray &map);
+    Pill *allowed;
+    QLabel *state, *mic, *hints;
+    Level *drive, *audio;
+    QPushButton *more; // unfolds what AetherSDR's controls do here
+    QWidget *mapped;
+    QJsonArray shown;
+};
+
 class Overview : public QScrollArea {
     Q_OBJECT
 public:
@@ -44,6 +64,8 @@ public:
 signals:
     void gain(const QString &name, double db);
     void autoGain(const QString &name);
+    void drive(const QString &name, int percent);
+    void audio(const QString &name, int db);
     void repair();
     void restart();
 
@@ -60,8 +82,7 @@ private:
     QHash<QString, SourceCard *> sources;
     Card *sliceCard, *clientCard;
     QLabel *clientText;
-    QJsonArray trxShown;
-    QList<QWidget *> trxCards;
+    QHash<QString, TRXCard *> trxCards;
     struct Row {
         QWidget *all;
         QLabel *letter, *dial, *mode, *meter;

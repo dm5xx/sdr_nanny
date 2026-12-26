@@ -121,7 +121,7 @@ func TestModulator(t *testing.T) {
 		pk = max(pk, cmplx.Abs(v))
 	}
 	o = o[len(o)/2:]
-	if pk > .971 {
+	if pk > 1.0001 {
 		t.Errorf("Spitze %.3f", pk)
 	}
 	out := -200.0
@@ -136,7 +136,7 @@ func TestModulator(t *testing.T) {
 	}
 	o = run(newModulator(), "AM", 1, tone(1000, .5))
 	o = o[len(o)/2:]
-	if c, s := level(o, 0), level(o, 1000/TXRate); math.Abs(c+6.94) > .2 || math.Abs(s-c+12.04) > .3 {
+	if c, s := level(o, 0), level(o, 1000/TXRate); math.Abs(c+6.11) > .2 || math.Abs(s-c+12.04) > .3 {
 		t.Errorf("AM: Träger %.1f, Seitenband %.1f dB", c, s)
 	}
 	o = run(newModulator(), "FM", 1, tone(1000, .5))
@@ -152,6 +152,44 @@ func TestModulator(t *testing.T) {
 	for _, v := range run(newModulator(), "USB", .3, tone(1000, 0)) {
 		if v != 0 {
 			t.Fatal("Rauschen ohne Audio")
+		}
+	}
+}
+
+// Digital modes go out at full scale whatever level they come with, drive alone counts.
+func TestDrive(t *testing.T) {
+	ft8 := func(a float64) func(float64) float64 { // a steady tone with soft ends, silence around it
+		return func(t float64) float64 {
+			return a * min(max(min(t-.3, 1.7-t)/.02, 0), 1) * math.Sin(2*math.Pi*1500*t)
+		}
+	}
+	for _, c := range []struct {
+		in, drive, want float64
+		level           bool
+	}{{.5, 1, .98, true}, {.05, 1, .98, true}, {1.5, 1, .98, true}, {.5, .5, .49, true}, {.5, 0, 0, true}, {.5, 1, .5, false}, {.5, .5, .25, false}} {
+		m := newModulator()
+		m.setLevel(c.level)
+		m.setDrive(float32(c.drive))
+		o := run(m, "DIGU", 2, ft8(c.in))
+		var top float64
+		for _, v := range o {
+			top = max(top, cmplx.Abs(v))
+		}
+		low := 9.0
+		for _, v := range o[len(o)/4 : len(o)*8/10] {
+			low = min(low, cmplx.Abs(v))
+		}
+		if math.Abs(low-c.want) > .02 || top > c.want+.03 {
+			t.Errorf("Ton %.2f, Drive %.0f %%: %.3f bis %.3f statt %.2f", c.in, 100*c.drive, low, top, c.want)
+		}
+		if c.drive == 0 {
+			continue
+		}
+		s := o[len(o)*3/10 : len(o)*75/100]
+		for f := -15000.0; f <= 15000; f += 500 {
+			if l := level(s, f/TXRate) - level(s, -1500/TXRate); math.Abs(f+1500) > 100 && l > -70 {
+				t.Errorf("Ton %.2f: Nebenaussendung %.1f dB bei %.0f Hz", c.in, l, f)
+			}
 		}
 	}
 }

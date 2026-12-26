@@ -11,6 +11,8 @@ import (
 
 // fakeYaesu answers CAT like the FTDX10.
 type fakeYaesu struct {
+	ctl  map[string]string // answers of the controls; nil: the radio refuses them
+	ac   int               // antenna tuner
 	mu   sync.Mutex
 	out  []byte
 	hz   int64
@@ -23,6 +25,10 @@ type fakeYaesu struct {
 	noTX bool // takes TX1 but does not transmit
 	miss int  // so many TX0 get lost
 	log  []string
+	mute bool // says nothing about its controls
+	ids  int  // sessions
+	dead bool // the link is lost
+	pc   string
 }
 
 func (f *fakeYaesu) Close() error { return nil }
@@ -30,6 +36,9 @@ func (f *fakeYaesu) Close() error { return nil }
 func (f *fakeYaesu) Read(b []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.dead {
+		return 0, io.ErrClosedPipe
+	}
 	n := copy(b, f.out)
 	f.out = f.out[n:]
 	return n, nil
@@ -38,6 +47,9 @@ func (f *fakeYaesu) Read(b []byte) (int, error) {
 func (f *fakeYaesu) Write(b []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.dead {
+		return 0, io.ErrClosedPipe
+	}
 	if f.next != 0 && time.Now().After(f.at) {
 		f.hz, f.next = f.next, 0
 	}
@@ -53,7 +65,28 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 	case c == "PC":
 		ans("050")
 	case c == "ID":
+		f.ids++
 		ans("0761")
+	case f.ctl != nil && f.ctl[c] != "":
+		ans(f.ctl[c])
+	case c == "AC":
+		ans(fmt.Sprintf("00%d", f.ac))
+	case f.ctl != nil && (strings.HasPrefix(c, "MG") || strings.HasPrefix(c, "PL")):
+		f.ctl[c[:2]] = c[2:]
+	case f.ctl != nil && (strings.HasPrefix(c, "PR0") || strings.HasPrefix(c, "ML")):
+		f.ctl[c[:3]] = c[3:]
+	case c == "MG" || c == "PL" || c == "PR0" || c == "ML0" || c == "ML1":
+		if !f.mute {
+			f.out = append(f.out, "?;"...)
+		}
+	case strings.HasPrefix(c, "PC"):
+		f.pc = c[2:]
+	case strings.HasPrefix(c, "AC"):
+		f.ac = int(c[4] - '0')
+		if f.ac == 2 {
+			f.tx = 2
+		}
+		f.log = append(f.log, fmt.Sprintf("%s %d %s", c, f.hz, f.mode))
 	case strings.HasPrefix(c, "FA"):
 		if !f.deaf {
 			fmt.Sscanf(c[2:], "%d", &f.next)
@@ -111,6 +144,177 @@ func (f *fakeYaesu) keyed() (l []string) {
 		}
 	})
 	return
+}
+
+func TestFTDX10Controls(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1", ctl: map[string]string{"MG": "040", "PR0": "2", "PL": "060", "ML0": "001"}} // ML1 is refused
+	r, wait, _ := startYaesu(t, f)
+	wait("gelesen", func() bool {
+		c := r.Controls()
+		return len(c) == 4 && c["miclevel"] == 40 && c["speech_processor_enable"] == 1 && c["speech_processor_level"] == 1 && c["mon"] == 1
+	})
+	r.SetControl("speech_processor_enable", 0)
+	r.SetControl("speech_processor_level", 2)
+	r.SetControl("miclevel", 300)
+	r.SetControl("mon_gain_sb", 50) // the radio has none: nothing happens
+	wait("gesetzt", func() bool {
+		var ok bool
+		f.with(func() { ok = f.ctl["PR0"] == "1" && f.ctl["PL"] == "075" && f.ctl["MG"] == "100" && f.ctl["ML1"] == "" })
+		return ok
+	})
+	f.with(func() { f.ctl["MG"] = "020" }) // turned at the radio
+	wait("vom Gerät übernommen", func() bool { return r.Controls()["miclevel"] == 20 })
+	if len(f.keyed()) != 0 {
+		t.Error("ein Regler hat gesendet")
+	}
+}
+
+// A radio that says nothing about a control must not lose the connection.
+func TestFTDX10SilentControls(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1", mute: true}
+	r, wait, _ := startYaesu(t, f)
+	wait("alle Regler gefragt", func() bool {
+		r.controls.mu.Lock()
+		defer r.controls.mu.Unlock()
+		return r.next >= 5
+	})
+	if !r.PTT(true) {
+		t.Fatal("PTT abgelehnt")
+	}
+	wait("gesendet", func() bool { return len(f.keyed()) == 1 })
+	r.PTT(false)
+	f.with(func() {
+		if f.ids != 1 {
+			t.Errorf("%d Verbindungen statt einer", f.ids)
+		}
+	})
+}
+
+func TestFTDX10Tuner(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1"}
+	r, wait, events := startYaesu(t, f)
+	count := func(s string) (n int) {
+		for _, e := range events() {
+			if e == s {
+				n++
+			}
+		}
+		return
+	}
+	r.AntennaTuner(true)
+	wait("Tuner arbeitet", func() bool { return count("true") == 1 })
+	f.with(func() { f.ac, f.tx = 1, 0 })
+	wait("fertig gemeldet", func() bool { return count("false") == 1 })
+	f.with(func() { f.hz, f.log = 7150000, nil }) // the dial has been turned away from the slice
+	wait("Drehknopf", func() bool { return count("7150000 LSB") == 1 })
+	r.AntennaTuner(true)
+	wait("abgelehnt", func() bool { return count("false") == 2 })
+	f.with(func() {
+		if len(f.log) != 0 {
+			t.Errorf("Tuner auf fremder Frequenz gestartet: %v", f.log)
+		}
+	})
+	r.AntennaTuner(false)
+	wait("Tuner aus", func() bool {
+		var ok bool
+		f.with(func() { ok = len(f.log) == 1 && strings.HasPrefix(f.log[0], "AC000") })
+		return ok
+	})
+}
+
+func TestFTDX10TunerTakenBack(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1"}
+	r, wait, events := startYaesu(t, f)
+	r.AntennaTuner(true)
+	r.AntennaTuner(false)
+	wait("Ende gemeldet", func() bool { return strings.Contains(strings.Join(events(), ","), "false") })
+	r.AntennaTuner(false) // only out of the way: nothing to report
+	time.Sleep(600 * time.Millisecond)
+	if n := strings.Count(strings.Join(events(), ","), "false"); n != 1 {
+		t.Errorf("%d-mal gemeldet", n)
+	}
+	r.AntennaTuner(true)
+	wait("Tuner arbeitet", func() bool { return strings.Contains(strings.Join(events(), ","), "true") })
+	r.AntennaTuner(false)
+	time.Sleep(600 * time.Millisecond)
+	if n := strings.Count(strings.Join(events(), ","), "false"); n != 1 {
+		t.Error("Ende gemeldet, obwohl das Gerät noch sendet")
+	}
+	f.with(func() { f.ac, f.tx = 0, 0 })
+	wait("Ende", func() bool { return strings.Count(strings.Join(events(), ","), "false") == 2 })
+}
+
+// Taken back while the radio is still on its way to the slice, and retuned meanwhile.
+func TestFTDX10TunerTakenBackWaiting(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1", deaf: true}
+	r, wait, events := startYaesu(t, f)
+	r.Follow(7200000, "LSB")
+	r.AntennaTuner(true)
+	time.Sleep(300 * time.Millisecond)
+	r.AntennaTuner(false)
+	r.Follow(7200000, "USB")
+	wait("Ende gemeldet", func() bool { return strings.Contains(strings.Join(events(), ","), "false") })
+}
+
+// The power from before a TUNE comes back over failed attempts to connect, and at once when the program ends.
+func TestFTDX10PowerOwed(t *testing.T) {
+	t.Parallel()
+	is := func(f *fakeYaesu, w string) func() bool {
+		return func() (ok bool) { f.with(func() { ok = f.pc == w }); return }
+	}
+	until := func(what string, ok func() bool) {
+		for end := time.Now().Add(9 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	for i := range 9 {
+		f := &fakeYaesu{hz: 7100000, mode: "1"}
+		r := &FTDX10{Port: "test", open: func(string, int) (io.ReadWriteCloser, error) { return f, nil }}
+		stop, done := make(chan struct{}), make(chan struct{})
+		r.Keyed = func(on bool) {
+			if !on { // as TRX.Keyed does
+				r.SetPower(50)
+				r.PowerAfter(0)
+				if i > 0 {
+					close(stop)
+				}
+			}
+		}
+		go func() { r.Run(stop); close(done) }()
+		until("verbunden", r.Online)
+		r.Follow(7100000, "LSB")
+		r.PowerAfter(50)
+		r.SetPower(10)
+		r.PTT(true)
+		until("sendet", func() bool { return is(f, "010")() && len(f.keyed()) == 1 })
+		if i > 0 {
+			r.PTT(false)
+			<-done
+			if !is(f, "050")() {
+				t.Fatalf("Durchgang %d: Leistung %s hinterlassen", i, f.pc)
+			}
+			continue
+		}
+		time.Sleep(300 * time.Millisecond) // seen transmitting
+		f.with(func() { f.dead = true })
+		until("weg", func() bool { return !r.Online() })
+		time.Sleep(4 * time.Second) // one attempt fails
+		f.with(func() { f.dead = false })
+		until("Leistung nach der Rückkehr", is(f, "050"))
+		close(stop)
+		<-done
+	}
+}
+
+func TestFTDX10Power(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1"}
+	r, wait, _ := startYaesu(t, f)
+	wait("gelesen", func() bool { return r.Power() == 50 })
+	if r.SetPower(10); r.Power() != 10 {
+		t.Errorf("%d W gleich nach dem Stellen", r.Power())
+	}
 }
 
 func TestFTDX10TransmitsOnlyOnTheSlice(t *testing.T) {

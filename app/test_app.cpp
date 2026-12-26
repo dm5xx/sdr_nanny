@@ -2,8 +2,10 @@
 // SDR_NANNY_SHOTS=<folder> also saves pictures of the pages.
 #include <QApplication>
 #include <QComboBox>
+#include <QGridLayout>
 #include <QLineEdit>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QStyleFactory>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -136,6 +138,69 @@ private slots:
         QCOMPARE(n, 1); // a connected program is not cut off without a question
         c.disconnectFromHost();
         QTRY_VERIFY_WITH_TIMEOUT(!w.findChild<QLabel *>("letter"), 15000);
+        end(w);
+    }
+
+    void transmitterCard() {
+        const auto row = [](const char *control, const char *effect, int where) { return QJsonObject{{"Control", control}, {"Effect", effect}, {"Where", where}}; };
+        QJsonObject t{{"Name", "SUNSDR"}, {"State", "da"}, {"Online", true}, {"TX", true}, {"Drive", 100},
+            {"Map", QJsonArray{row("RF Power", "Leistungseinstellung des Geräts", 0), row("TUNE", "Träger mit der Tune Power, höchstens 15 s", 0), row("VOX", "mit Absicht aus", 2), row("Drive", "Aussteuerung des Signals", 1)}}};
+        TRXCard c(t);
+        c.show(t);
+        const auto levels = c.findChildren<Level *>();
+        QCOMPARE(levels.size(), 2); // power is worked in AetherSDR
+        QVERIFY(levels[1]->isHidden());
+        QCOMPARE(levels[0]->value(), 100);
+        QVERIFY(!levels[0]->isHidden() && levels[0]->findChild<Hint *>()->toolTip().size() > 40);
+        auto more = c.findChild<QPushButton *>();
+        const auto pos = [&](const QString &text) { // the row in the table, -1 while it is folded
+            for (auto l : c.findChildren<QLabel *>())
+                if (l->text() == text)
+                    if (auto g = qobject_cast<QGridLayout *>(l->parentWidget()->layout()); g && !l->parentWidget()->isHidden()) {
+                        int r, k, rs, cs;
+                        g->getItemPosition(g->indexOf(l), &r, &k, &rs, &cs);
+                        return r;
+                    }
+            return -1;
+        };
+        QVERIFY(!more->isHidden() && pos("VOX") < 0);
+        more->click();
+        QVERIFY(pos("RF Power") > 0 && pos("TUNE") > pos("RF Power") && pos("Drive") > pos("TUNE") && pos("VOX") > pos("Drive"));
+        c.show(t); // stays open
+        QVERIFY(pos("VOX") > 0);
+        if (qEnvironmentVariableIsSet("SDR_NANNY_SHOTS")) {
+            c.resize(520, c.heightForWidth(520) > 0 ? c.heightForWidth(520) : c.sizeHint().height());
+            c.grab().save(qEnvironmentVariable("SDR_NANNY_SHOTS") + "/trx.png");
+        }
+        QSignalSpy moved(&c, &TRXCard::driveMoved);
+        levels[0]->findChild<QSlider *>()->setValue(60);
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(moved[0][0].toInt(), 60);
+        c.show(t); // an older report does not take it back at once
+        QCOMPARE(levels[0]->value(), 60);
+        t["Drive"] = -1; // a transceiver that makes its signal itself
+        t["Map"] = QJsonArray{};
+        t["Audio"] = -11.8;
+        c.show(t);
+        QVERIFY(!levels[1]->isHidden() && levels[1]->value() == -12);
+        QVERIFY(levels[0]->isHidden() && more->isHidden() && pos("VOX") < 0);
+    }
+
+    void percentIsASlider() {
+        write("sunsdr-power = 35\n");
+        MainWindow w(args());
+        w.show();
+        w.open(MainWindow::Settings);
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChild<Level *>("sunsdr-power"), 10000);
+        auto power = w.findChild<Level *>("sunsdr-power"), drive = w.findChild<Level *>("sunsdr-drive");
+        QCOMPARE(power->value(), 35);
+        QCOMPARE(drive->value(), 100);
+        auto save = button(w, "Speichern und neu starten");
+        QVERIFY(!save->isEnabled());
+        drive->findChild<QSlider *>()->setValue(70);
+        QVERIFY(save->isEnabled());
+        save->click();
+        QTRY_VERIFY(read().contains("sunsdr-drive = 70") && read().contains("sunsdr-power = 35"));
         end(w);
     }
 

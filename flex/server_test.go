@@ -110,6 +110,36 @@ func (r *testRig) SetPower(int)                  {}
 func (r *testRig) State() string                 { return "" }
 func (r *testRig) Hints() []string               { return nil }
 
+type drivenRig struct {
+	testRig
+	power, drive int
+}
+
+func (r *drivenRig) Power() int     { return r.power }
+func (r *drivenRig) SetPower(p int) { r.power = p }
+func (r *drivenRig) Drive() int     { return r.drive }
+func (r *drivenRig) SetDrive(p int) { r.drive = p }
+
+// The window works the control AetherSDR lacks, but only of a radio that may transmit.
+func TestSetDrive(t *testing.T) {
+	s := New(Config{Name: "T", MaxSlices: 1})
+	r, l := &drivenRig{power: 20, drive: 100}, &drivenRig{drive: 100}
+	x, locked := s.AddTRX("X", true), s.AddTRX("Y", false)
+	x.SetRig(r)
+	locked.SetRig(l)
+	x.up, locked.up = true, true
+	if !s.SetDrive("X", 60) || r.drive != 60 || r.power != 20 {
+		t.Errorf("Drive %d, Leistung %d", r.drive, r.power)
+	}
+	if s.SetDrive("Y", 5) || s.SetDrive("Z", 5) || l.drive != 100 {
+		t.Error("gesperrter oder unbekannter Sender angenommen")
+	}
+	i := s.Info().TRX
+	if n := i[0].Map; i[0].Drive != 60 || len(n) == 0 || n[len(n)-1].Control != "Drive" || n[len(n)-1].Where != 1 {
+		t.Errorf("%+v", i[0])
+	}
+}
+
 // A press that crosses the radio's "receive" must not key with nobody in charge.
 func TestKeyedOffDropsPress(t *testing.T) {
 	s := New(Config{Name: "T", MaxSlices: 1})

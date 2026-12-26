@@ -2,9 +2,11 @@
 #pragma once
 #include <QAbstractButton>
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QFrame>
 #include <QLabel>
 #include <QLayout>
+#include <QSlider>
 #include <QVBoxLayout>
 
 QLabel *label(const QString &text, const char *look, bool wrap = false); // look: an object name of the style sheet
@@ -63,6 +65,46 @@ protected:
 private:
     double level = 0;
     bool alarm = false;
+};
+
+// An "i" in a circle that explains the control beside it, on hovering and on a click.
+class Hint : public QAbstractButton {
+    Q_OBJECT
+public:
+    explicit Hint(const QString &text);
+    QSize sizeHint() const override { return {18, 18}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+};
+
+// The wheel scrolls the page: it must not turn up a transmitter in passing.
+class Slider : public QSlider {
+    Q_OBJECT
+public:
+    Slider() : QSlider(Qt::Horizontal) {}
+
+protected:
+    void wheelEvent(QWheelEvent *e) override;
+};
+
+// A slider with its value beside it, and with a name and an explanation above it if it has a name.
+class Level : public QWidget {
+    Q_OBJECT
+public:
+    Level(const QString &name, const QString &help, const QString &unit, int lo, int hi);
+    void show(int value); // what the engine reports; the user's own value stays for a moment
+    int value() const { return slider->value(); }
+
+signals:
+    void moved(int value); // by the user
+
+private:
+    void write(int value);
+    QSlider *slider;
+    QLabel *text;
+    QString unit;
+    QElapsedTimer hold;
 };
 
 // Rows of widgets that break like words.

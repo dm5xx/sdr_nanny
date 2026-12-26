@@ -25,6 +25,14 @@ type appCommand struct {
 		Name string
 		Gain *float64 // null: automatic
 	}
+	Drive *struct {
+		Name  string
+		Drive int // percent
+	}
+	Audio *struct {
+		Name  string
+		Audio float64 // dB
+	}
 	Quit bool
 }
 
@@ -71,7 +79,7 @@ func serveApp(p *program, bad error, sig <-chan os.Signal, in io.Reader, out, lo
 			if c.Quit {
 				return
 			}
-			if c.Gain != nil {
+			if c.Gain != nil || c.Drive != nil || c.Audio != nil {
 				if s == nil {
 					select {
 					case s = <-server:
@@ -79,7 +87,15 @@ func serveApp(p *program, bad error, sig <-chan os.Signal, in io.Reader, out, lo
 						continue
 					}
 				}
-				s.Gain(c.Gain.Name, c.Gain.Gain)
+				if c.Gain != nil {
+					s.Gain(c.Gain.Name, c.Gain.Gain)
+				}
+				if a := c.Audio; a != nil {
+					s.SetAudio(a.Name, a.Audio)
+				}
+				if d := c.Drive; d != nil {
+					s.SetDrive(d.Name, d.Drive)
+				}
 			}
 		}
 	}()

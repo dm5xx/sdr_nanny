@@ -36,6 +36,7 @@ type session struct {
 	station string
 	pitch   float64
 	mic     string // selected microphone: PC or MIC
+	tunePwr int    // percent, for TUNE
 	txDax   bool   // transmit audio comes from the DAX stream, not the microphone
 	daxTx   int    // DAX transmit stream: 0 none, 1 deselected, 2 selected
 	out     chan string
@@ -114,7 +115,7 @@ func (s *Server) serve(c *net.TCPConn) {
 	c.SetNoDelay(true)
 	c.SetKeepAlive(true)
 	c.SetKeepAlivePeriod(10 * time.Second)
-	x := &session{s: s, conn: c, peer: c.RemoteAddr().(*net.TCPAddr).IP.To4(), pitch: 600,
+	x := &session{s: s, conn: c, peer: c.RemoteAddr().(*net.TCPAddr).IP.To4(), pitch: 600, tunePwr: 10,
 		out: make(chan string, 4096), quit: make(chan struct{}), dax: map[int]*daxStream{}}
 	if x.mic = "MIC"; s.hasMic() {
 		x.mic = "PC"
@@ -256,8 +257,8 @@ func (x *session) command(seq, cmd string) {
 			case w(1) == "input" && s.hasMic() && (strings.EqualFold(w(2), "PC") || strings.EqualFold(w(2), "MIC")):
 				x.mic = strings.ToUpper(w(2))
 				after = append(after, x.transmit)
-			case w(1) == "input":
-				after = append(after, x.transmit) // back to what it was
+			case w(1) != "list": // also boost, bias and acc: back to what it was
+				after = append(after, x.transmit)
 			}
 		case "sub":
 			after = append(after, func() { x.subscribe(w(1)) })
@@ -295,13 +296,35 @@ func (x *session) command(seq, cmd string) {
 			after = append(after, x.interlock)
 		case "transmit":
 			m := kv(f[1:])
-			if w(1) == "tune" && w(2) == "1" || m["mox"] == "1" || m["tune"] == "1" {
+			switch on := w(2) == "1" || m["tune"] == "1"; {
+			case m["mox"] == "1":
 				code = errReadOnly
 				after = append(after, x.interlock)
+			case (w(1) == "tune" || m["tune"] != "") && on:
+				if !s.tune(x) {
+					code = errReadOnly
+				}
+				after = append(after, x.interlock)
+			case w(1) == "tune" || m["tune"] != "":
+				if s.tuned != nil && s.txBy == x {
+					s.unkey()
+				}
+				after = append(after, x.interlock)
 			}
+			if v, ok := num(m["tunepower"]); ok {
+				x.tunePwr = min(max(int(v), 1), 100)
+			}
+			for _, c := range mapped {
+				if v, ok := num(m[c.set]); ok {
+					if t := s.txTRX(); t != nil && t.up {
+						t.control(x.mic == "PC", c.set, int(v))
+					}
+				}
+			}
+			after = append(after, x.transmit) // what no radio has goes back to the true value
 			if v, ok := num(m["rfpower"]); ok {
 				if t := s.txTRX(); t != nil && t.TX && t.up {
-					t.rig.SetPower(int(v))
+					s.setPower(t, int(v))
 				} else {
 					after = append(after, x.transmit) // back to the true value
 				}
@@ -310,7 +333,21 @@ func (x *session) command(seq, cmd string) {
 				x.txDax = d == "1"
 				after = append(after, x.transmit)
 			}
-		case "atu", "dvk":
+		case "atu":
+			switch t := s.txTRX(); {
+			case w(1) == "start":
+				if !s.atu(x) {
+					code = errReadOnly
+				}
+			case w(1) == "bypass" && t != nil && t.TX && t.up && s.txOwner(x):
+				if r, ok := t.rig.(AutoTuner); ok {
+					r.AntennaTuner(false)
+				}
+			default:
+				code = errReadOnly
+			}
+			after = append(after, x.atuStatus, x.interlock)
+		case "dvk":
 			code = errReadOnly
 		}
 	}
@@ -355,8 +392,23 @@ func (x *session) transmit() {
 	k.mu.Lock()
 	w, h := k.wpm, k.hang/time.Millisecond
 	k.mu.Unlock()
-	x.status("transmit pitch=%.0f rfpower=%d tunepower=0 mox=0 tune=0 max_power_level=%d mic_selection=%s dax=%d speed=%d break_in=1 break_in_delay=%d",
-		x.pitch, p, top, x.mic, b2i(x.txDax), w, h)
+	var c map[string]int
+	if t := x.s.txTRX(); t != nil && t.TX && t.up {
+		c = t.controls(x.mic == "PC")
+	}
+	more := ""
+	for _, m := range mapped {
+		v, ok := c[m.set]
+		if !ok {
+			v = m.none
+		}
+		more += fmt.Sprintf(" %s=%d", m.get, v)
+	}
+	if n := x.s.tuned; n != nil {
+		p = n.power // not the lowered one
+	}
+	x.status("transmit pitch=%.0f rfpower=%d tunepower=%d mox=0 tune=%d vox_enable=0 compander=0 mic_boost=0 mic_bias=0 mic_acc=0 max_power_level=%d mic_selection=%s dax=%d speed=%d break_in=1 break_in_delay=%d%s",
+		x.pitch, p, x.tunePwr, b2i(x.s.tuned != nil && !x.s.tuned.over && x.s.txBy == x), top, x.mic, b2i(x.txDax), w, h, more)
 }
 
 // txStream is the id of the client's microphone stream; its DAX stream is one more.

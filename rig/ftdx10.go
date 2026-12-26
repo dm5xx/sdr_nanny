@@ -2,9 +2,13 @@
 package rig
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"maps"
+	"rx888flex/flex"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +33,8 @@ type FTDX10 struct {
 	// Keyed reports the radio going to transmit or back, whoever keyed it.
 	Keyed func(on bool)
 
+	controls
+
 	mu       sync.Mutex
 	wantHz   float64 // 0 = nothing to send
 	wantMode string
@@ -45,6 +51,9 @@ type FTDX10 struct {
 	watts    int
 	wantW    int
 	hints    []string
+	atu      int  // antenna tuner: 1 start, 2 off, 0 nothing to do
+	undone   bool // a start was taken back before it went out
+	after    leave
 	owed     bool // only Run: we keyed and the radio has not been seen on receive since
 
 	kmu  sync.Mutex
@@ -121,13 +130,71 @@ func (r *FTDX10) Key(down bool) bool {
 }
 
 // Power is the RF power set at the radio, in watts; 0 = unknown.
-func (r *FTDX10) Power() int { r.mu.Lock(); defer r.mu.Unlock(); return r.watts }
+func (r *FTDX10) Power() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.wantW != 0 { // on its way
+		return r.wantW
+	}
+	return r.watts
+}
+
+// PowerAfter is written when the session ends, behind "receive".
+func (r *FTDX10) PowerAfter(w int) { r.mu.Lock(); r.after.after(w, r.wantW); r.mu.Unlock() }
 
 func (r *FTDX10) SetPower(w int) {
 	r.mu.Lock()
 	r.wantW = min(max(w, 5), 100)
+	r.after.wish(r.wantW)
 	r.mu.Unlock()
 	r.kick()
+}
+
+// AntennaTuner works the tuner like the TUNE button at the radio.
+func (r *FTDX10) AntennaTuner(start bool) {
+	r.mu.Lock()
+	r.undone = !start && (r.undone || r.atu == 1)
+	if r.atu = 2; start {
+		r.atu = 1
+	}
+	r.mu.Unlock()
+	r.kick()
+}
+
+// CAT commands of the controls, CAT Operation Reference Manual: MG, PL and ML1 000 to 100,
+// PR0 1 = off 2 = on, ML0 000 or 001.
+var yaesuControls = map[string]string{flex.MicLevel: "MG", flex.Proc: "PR0", flex.ProcLevel: "PL", flex.Monitor: "ML0", flex.MonLevel: "ML1"}
+
+var errNoAnswer = errors.New("keine Antwort")
+
+func (r *FTDX10) tickControls(p io.ReadWriter) error {
+	return r.tick(func(name string, v int) error {
+		s := fmt.Sprintf("%s%03d", yaesuControls[name], v)
+		switch name {
+		case flex.Proc:
+			s = fmt.Sprintf("PR0%d", v+1)
+		case flex.ProcLevel:
+			s = fmt.Sprintf("PL%03d", procPercent(v))
+		}
+		_, err := ask(p, s, false)
+		return err
+	}, func(name string) (int, bool, error) {
+		a, err := ask(p, yaesuControls[name], true)
+		if errors.Is(err, errNoAnswer) {
+			return 0, false, nil // a dead link shows at the next question for the frequency
+		}
+		if err != nil {
+			return 0, false, err
+		}
+		v, e := strconv.Atoi(a)
+		switch name {
+		case flex.Proc:
+			v--
+		case flex.ProcLevel:
+			v = procStep(v)
+		}
+		return v, e == nil, nil
+	})
 }
 
 // Hints are menu settings that keep something from working.
@@ -229,7 +296,8 @@ func (r *FTDX10) Run(stop <-chan struct{}) {
 		r.mu.Lock()
 		was := r.tx
 		r.online, r.tx, r.key, r.wantHz, r.wantMode = false, false, false, 0, ""
-		r.watts, r.wantW, r.hints = 0, 0, nil
+		r.watts, r.wantW, r.hints, r.atu, r.undone = 0, 0, nil, 0, false
+		r.reset()
 		r.mu.Unlock()
 		if was && r.Keyed != nil {
 			r.Keyed(false)
@@ -284,12 +352,12 @@ func ask(p io.ReadWriter, cmd string, answer bool) (string, error) {
 			if strings.HasPrefix(a, cmd) {
 				return a[len(cmd):], nil
 			}
-			if a == "?" && strings.HasPrefix(cmd, "EX") {
-				return "", nil // no such menu item in this firmware
+			if a == "?" && (strings.HasPrefix(cmd, "EX") || slices.Contains(slices.Collect(maps.Values(yaesuControls)), cmd)) {
+				return "", nil // no such menu item or control in this firmware
 			}
 		}
 	}
-	return "", fmt.Errorf("keine Antwort auf %s; (Gerät an? CAT-Rate wie im Menü?)", cmd)
+	return "", fmt.Errorf("%w auf %s; (Gerät an? CAT-Rate wie im Menü?)", errNoAnswer, cmd)
 }
 
 // dial reads frequency and mode; an unknown mode is "".
@@ -312,14 +380,14 @@ func dial(p io.ReadWriter) (hz float64, mode string, err error) {
 // inPlace reads back whether the radio is where the slice is. Until the given
 // time it may still be changing over. A request that has been withdrawn or
 // overtaken by a new wish ends the wait: the session looks at it again.
-func (r *FTDX10) inPlace(p io.ReadWriter, until time.Time) (ok, again bool, err error) {
+func (r *FTDX10) inPlace(p io.ReadWriter, until time.Time, ptt bool) (ok, again bool, err error) {
 	for {
 		hz, mode, err := dial(p)
 		if err != nil {
 			return false, false, err
 		}
 		r.mu.Lock()
-		again = !r.key || r.wantHz != 0 || r.wantMode != ""
+		again = ptt && !r.key || r.wantHz != 0 || r.wantMode != ""
 		ok = hz == r.goalHz && (mode == r.goalMode || mode == "AM" && r.goalMode == "SAM")
 		r.mu.Unlock()
 		if ok || again || !time.Now().Before(until) {
@@ -331,7 +399,16 @@ func (r *FTDX10) inPlace(p io.ReadWriter, until time.Time) (ok, again bool, err 
 
 func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error) {
 	// Whatever happens, the last thing the radio hears from us is "receive".
-	defer func() { io.WriteString(p, "TX0;") }()
+	defer func() {
+		io.WriteString(p, "TX0;")
+		r.mu.Lock()
+		w := r.after.w
+		r.mu.Unlock()
+		if w != 0 {
+			time.Sleep(50 * time.Millisecond) // on receive first
+			fmt.Fprintf(p, "PC%03d;", min(max(w, 5), 100))
+		}
+	}()
 	ask(p, "AI0", false)
 	id, err := ask(p, "ID", true)
 	if err != nil {
@@ -340,16 +417,24 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	log.Printf("[ftdx10] verbunden an %s, Geräte-ID %s", r.Port, id)
 	var keyedAt time.Time // when we keyed; zero = we did not
 	r.mu.Lock()
+	if r.wantW == 0 {
+		r.wantW = r.after.w // the last session could not restore it
+		r.after.after(0, r.wantW)
+	}
 	done := r.keyGen // the last request that keyed, was refused or taken back
 	r.mu.Unlock()
 	var hold time.Time // ignore the dial until then, our own change is on its way
 	r.check(p)
+	var tuner time.Time // when the antenna tuner was started, zero if it is not working
+	stopped := false    // it was told to stop, the server waits for the end
 	t := time.NewTicker(200 * time.Millisecond)
 	defer t.Stop()
 	for n := 0; ; n++ {
 		r.mu.Lock()
 		key, gen, w := r.key, r.keyGen, r.wantW
-		r.wantW = 0
+		if w != 0 {
+			r.watts, r.wantW = w, 0
+		}
 		missed := !key && gen != done && keyedAt.IsZero() && !r.tx
 		r.mu.Unlock()
 		if missed { // released before we keyed: the server still counts on us
@@ -362,8 +447,11 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 			if _, err = ask(p, fmt.Sprintf("PC%03d", w), false); err != nil {
 				return err
 			}
+			r.mu.Lock()
+			r.after.wrote(w)
+			r.mu.Unlock()
 		}
-		if (w != 0 || n%8 == 0) && !key {
+		if (w != 0 || n%2 == 0) && !key {
 			a, err := ask(p, "PC", true)
 			if err != nil {
 				return err
@@ -386,9 +474,26 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 			}
 			keyedAt = time.Time{}
 		}
+		r.mu.Lock()
+		off := r.atu == 2
+		if off {
+			r.atu = 0
+			stopped = stopped || r.undone || !tuner.IsZero()
+			r.undone = false
+		}
+		if r.atu == 1 && r.tx { // somebody transmits at the radio; its end is reported anyway
+			r.atu = 0
+		}
+		r.mu.Unlock()
+		if off {
+			if _, err = ask(p, "AC000", false); err != nil {
+				return err
+			}
+		}
 		// Never retune a transmitting radio.
 		if r.mu.Lock(); !r.tx && keyedAt.IsZero() {
-			hz, mode := r.wantHz, r.wantMode
+			hz, mode, atu := r.wantHz, r.wantMode, r.atu
+			r.atu = 0 // 2 has been done above
 			r.wantHz, r.wantMode = 0, ""
 			if hz != 0 {
 				r.hz = hz
@@ -409,8 +514,36 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				}
 				hold = time.Now().Add(600 * time.Millisecond)
 			}
+			if !key && atu == 0 && n%3 == 0 {
+				if err = r.tickControls(p); err != nil {
+					return err
+				}
+			}
+			if atu == 1 && !key { // it transmits: only where the slice is
+				ok, again, err := r.inPlace(p, hold, false)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if _, err = ask(p, "AC002", false); err != nil {
+						return err
+					}
+					tuner = time.Now()
+				} else if again {
+					r.mu.Lock()
+					switch r.atu {
+					case 0:
+						r.atu = 1
+					case 2: // taken back meanwhile
+						r.undone = true
+					}
+					r.mu.Unlock()
+				} else if r.Keyed != nil {
+					r.Keyed(false)
+				}
+			}
 			if key {
-				ok, again, err := r.inPlace(p, hold)
+				ok, again, err := r.inPlace(p, hold, true)
 				if err != nil {
 					return err
 				}
@@ -466,6 +599,19 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				return err
 			}
 		}
+		tuned := stopped && !now
+		if tuned {
+			tuner, stopped = time.Time{}, false
+		}
+		if !tuner.IsZero() && !now && time.Since(tuner) > 600*time.Millisecond {
+			a, err := ask(p, "AC", true)
+			if err != nil {
+				return err
+			}
+			if tuned = !strings.HasSuffix(a, "2"); tuned {
+				tuner = time.Time{}
+			}
+		}
 		r.mu.Lock()
 		// The server ignores the dial during a transmission, so what is turned
 		// then has to wait: reported once, it would never be reported again.
@@ -481,7 +627,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		}
 		r.mu.Unlock()
 		// The server waits for the end even if the radio never transmitted.
-		over := !now && (edge || r.owed && keyedAt.IsZero())
+		over := !now && (edge && tuner.IsZero() && !stopped || tuned || r.owed && keyedAt.IsZero())
 		if over {
 			r.owed = false
 		}

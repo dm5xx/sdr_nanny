@@ -15,7 +15,10 @@ const (
 	ssbTaps = 511
 	prefill = 60 * fold // collected before playing: rides out network jitter
 	micMax  = 250 * fold
-	peakOut = .9
+	peakOut = .99 // the radio's output stage wants full scale: ExpertSDR3 always sends 1.0 (recorded 2026-12-25)
+
+	levelTo    = .98 // audio of digital modes is brought to this peak
+	levelFloor = .01 // quieter is silence, not a signal to bring up
 
 	rsNum  = 625 // TXRate / micRate = 625/768
 	rsDen  = 768
@@ -30,22 +33,36 @@ type edge struct {
 	down bool
 }
 
+// filter is what the transmit filter was made for.
+type filter struct {
+	mode   string
+	lo, hi float64
+}
+
 type modulator struct {
-	mu    sync.Mutex
-	mic   []float32
-	going bool
-	mode  string
-	keys  []edge
-	gaps  int // times the audio ran out during this transmission
-	over  int // samples thrown away because too many were waiting
+	mu     sync.Mutex
+	mic    []float32
+	going  bool
+	mode   string
+	keys   []edge
+	gaps   int     // times the audio ran out during this transmission
+	over   int     // samples thrown away because too many were waiting
+	drive  float32 // share of full scale handed to the radio, 0..1
+	step   int     // of the speech processor, kept while it is off
+	proc   float32 // gain of the speech processor before the limiter, 1 = off
+	lo, hi float64 // transmit filter for speech, Hz
+	level  bool    // digital mode: the level of the audio does not count, only drive does
 
 	// only the transmit loop touches the rest
-	cur    string
+	cur    filter
 	taps   []complex64
 	hist   []float32
 	blocks [][fold]complex64 // look-ahead of the limiter
 	peaks  []float32
 	gain   float32
+	scale  float32 // drive in effect
+	loud   float32 // peak of the audio lately, for level
+	boost  float32 // gain made from it, 0 = none yet
 	fm     float64
 	rs     [][rsTaps]float32
 	rsIn   []complex64
@@ -55,7 +72,7 @@ type modulator struct {
 }
 
 func newModulator() *modulator {
-	m := &modulator{gain: 1, hist: make([]float32, ssbTaps-1), rsIn: make([]complex64, rsTaps-1), rs: make([][rsTaps]float32, rsNum)}
+	m := &modulator{gain: 1, drive: 1, scale: 1, proc: 1, lo: 150, hi: 2850, hist: make([]float32, ssbTaps-1), rsIn: make([]complex64, rsTaps-1), rs: make([][rsTaps]float32, rsNum)}
 	for p := range m.rs {
 		var sum float64
 		var h [rsTaps]float64
@@ -110,14 +127,18 @@ func (m *modulator) key(down bool) {
 	m.mu.Unlock()
 }
 
+func (m *modulator) setDrive(v float32) { m.mu.Lock(); m.drive = v; m.mu.Unlock() }
+func (m *modulator) setLevel(on bool)   { m.mu.Lock(); m.level = on; m.mu.Unlock() }
+
 // start clears all filters for a new transmission.
 func (m *modulator) start() {
 	clear(m.hist)
 	m.rsIn = m.rsIn[:rsTaps-1]
 	clear(m.rsIn)
-	m.blocks, m.peaks, m.gain, m.fm, m.phase, m.down, m.env, m.cur = nil, nil, 1, 0, 0, false, 0, ""
+	m.blocks, m.peaks, m.gain, m.fm, m.phase, m.down, m.env, m.cur = nil, nil, 1, 0, 0, false, 0, filter{}
+	m.loud, m.boost = 0, 0
 	m.mu.Lock()
-	m.keys = nil
+	m.keys, m.scale = nil, m.drive
 	m.mu.Unlock()
 }
 
@@ -138,9 +159,9 @@ func band(mode string) (lo, hi float64, side int) {
 	return 150, 2850, 1
 }
 
-func (m *modulator) design(mode string) {
-	lo, hi, side := band(mode)
-	c, bw := (lo+hi)/2, (hi-lo)/2
+func (m *modulator) design(f filter) {
+	_, _, side := band(f.mode)
+	c, bw := (f.lo+f.hi)/2, (f.hi-f.lo)/2
 	m.taps = make([]complex64, ssbTaps)
 	for i := range m.taps {
 		x := float64(i) - (ssbTaps-1)/2
@@ -161,13 +182,49 @@ func (m *modulator) design(mode string) {
 	}
 }
 
+// leveller finds the gain that brings the audio of a digital mode to full
+// level, whatever WSJT-X, AetherSDR (TCI gain, 50 % as delivered) and others have
+// left of it. ahead is what will be played next, so the gain is there in time.
+func (m *modulator) leveller(ahead []float32) float32 {
+	var p float32
+	for _, v := range ahead {
+		p = max(p, v, -v)
+	}
+	if p > levelFloor {
+		m.loud = max(p, m.loud*(1-1./2000)) // forgets within about 2 s
+	}
+	if m.loud > 0 {
+		want := levelTo / m.loud
+		if m.boost == 0 {
+			m.boost = want
+		}
+		m.boost += (want - m.boost) * .2
+	}
+	return m.boost
+}
+
 // block makes 1 ms of baseband at 48 kHz.
 func (m *modulator) block() (o [fold]complex64) {
 	var a [fold]float32
+	was, boost := m.boost, float32(0)
 	m.mu.Lock()
-	mode := m.mode
+	mode, proc := m.mode, m.proc
+	f := filter{mode: mode}
+	f.lo, f.hi, _ = band(mode)
+	switch {
+	case m.level: // a program chooses its tones itself, up to 3 kHz and more
+		f.lo, f.hi = min(f.lo, 80), max(f.hi, 3500)
+	case mode == "USB" || mode == "LSB":
+		f.lo, f.hi = m.lo, m.hi
+	}
+	if m.level {
+		proc = 1
+	}
 	if m.going || len(m.mic) >= prefill {
 		m.going = true
+		if m.level {
+			boost = m.leveller(m.mic[:min(len(m.mic), prefill)])
+		}
 		n := copy(a[:], m.mic)
 		m.mic = m.mic[:copy(m.mic, m.mic[n:])]
 		if m.going = n == fold; !m.going {
@@ -175,9 +232,17 @@ func (m *modulator) block() (o [fold]complex64) {
 		}
 	}
 	m.mu.Unlock()
-	if mode != m.cur {
-		m.cur = mode
-		m.design(mode)
+	if boost > 0 {
+		if was == 0 {
+			was = boost
+		}
+		for i := range a {
+			a[i] *= was + (boost-was)*float32(i+1)/fold
+		}
+	}
+	if f != m.cur {
+		m.cur = f
+		m.design(f)
 	}
 	m.hist = append(m.hist, a[:]...)
 	_, _, side := band(mode)
@@ -190,9 +255,9 @@ func (m *modulator) block() (o [fold]complex64) {
 		}
 		switch {
 		case side != 0:
-			o[i] = complex(re, im)
+			o[i] = complex(re*proc, im*proc)
 		case mode == "AM" || mode == "SAM":
-			o[i] = complex(.45*(1+min(max(re, -.95), .95)), 0)
+			o[i] = complex(peakOut/2*(1+min(max(re, -.95), .95)), 0)
 		default:
 			dev := 2500.0
 			m.fm += 2 * math.Pi * dev * float64(min(max(re, -1), 1)) / micRate
@@ -243,7 +308,14 @@ func (m *modulator) limited() [fold]complex64 {
 func (m *modulator) packet(o *[pktSamples]complex64, at time.Time) {
 	m.mu.Lock()
 	cw := m.mode == "CW"
+	from, to := m.scale, m.drive
+	m.scale = to
 	m.mu.Unlock()
+	defer func() { // a turn at the control goes in without a click
+		for i := range o {
+			o[i] *= complex(from+(to-from)*float32(i+1)/pktSamples, 0)
+		}
+	}()
 	if cw {
 		m.cwPacket(o, at)
 		return
@@ -258,8 +330,8 @@ func (m *modulator) packet(o *[pktSamples]complex64, at time.Time) {
 			re += real(m.rsIn[k]) * h
 			im += imag(m.rsIn[k]) * h
 		}
-		if a := re*re + im*im; a > .97*.97 {
-			g := .97 / float32(math.Sqrt(float64(a)))
+		if a := re*re + im*im; a > 1 {
+			g := 1 / float32(math.Sqrt(float64(a)))
 			re, im = re*g, im*g
 		}
 		o[i] = complex(re, im)

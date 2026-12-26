@@ -11,6 +11,7 @@ class Radio:
     def __init__(s):
         s.m, sl = pty.openpty(); tty.setraw(s.m); s.name = os.ttyname(sl); s.sl = sl
         s.fa, s.md, s.tx, s.log, s.pc, s.ex = 7100000, "1", 0, [], 50, {"010113": "1", "010114": "1", "020116": "3", "030116": "05"}
+        s.ctl = {"MG": "040", "PR0": "1", "PL": "050", "ML0": "000", "ML1": "020"}
         threading.Thread(target=s.run, daemon=True).start()
     def run(s):
         buf = b""
@@ -19,13 +20,14 @@ class Radio:
             except OSError: return
             while b";" in buf:
                 c, buf = buf.split(b";", 1); c = c.decode(); out = None
-                if c not in ("FA", "MD0", "TX", "PC"): s.log.append((time.time(), c))
+                if c not in ("FA", "MD0", "TX", "PC") and c not in s.ctl: s.log.append((time.time(), c))
                 if c == "FA": out = "FA%09d" % s.fa
                 elif c == "MD0": out = "MD0" + s.md
                 elif c == "TX": out = "TX%d" % s.tx
                 elif c == "PC": out = "PC%03d" % s.pc
                 elif c.startswith("PC"): s.pc = int(c[2:])
                 elif c.startswith("EX") and len(c) == 8: out = c + s.ex[c[2:]] if c[2:] in s.ex else "?"
+                elif c in s.ctl: out = c + s.ctl[c]
                 elif c == "ID": out = "ID0761"
                 elif c.startswith("FA"): s.fa = int(c[2:])
                 elif c.startswith("MD0"): s.md = c[3]

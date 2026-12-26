@@ -81,6 +81,10 @@ bool Engine::stopAndWait() {
 void Engine::setGain(const QString &name, double db) { send({{"Gain", QJsonObject{{"Name", name}, {"Gain", db}}}}); }
 void Engine::setAutoGain(const QString &name) { send({{"Gain", QJsonObject{{"Name", name}, {"Gain", QJsonValue::Null}}}}); }
 
+void Engine::setDrive(const QString &name, int percent) { send({{"Drive", QJsonObject{{"Name", name}, {"Drive", percent}}}}); }
+
+void Engine::setAudio(const QString &name, int db) { send({{"Audio", QJsonObject{{"Name", name}, {"Audio", db}}}}); }
+
 void Engine::readState() {
     while (process.canReadLine()) {
         const auto o = QJsonDocument::fromJson(process.readLine()).object();

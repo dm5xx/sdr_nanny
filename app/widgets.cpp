@@ -1,6 +1,9 @@
 #include "widgets.h"
 
 #include <QPainter>
+#include <QToolTip>
+#include <QToolTip>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include "theme.h"
@@ -110,6 +113,70 @@ void Bar::paintEvent(QPaintEvent *) {
 }
 
 void Combo::wheelEvent(QWheelEvent *e) { e->ignore(); }
+void Slider::wheelEvent(QWheelEvent *e) { e->ignore(); }
+
+Hint::Hint(const QString &text) {
+    setToolTip("<p>" + text.toHtmlEscaped() + "</p>"); // rich text breaks into lines
+    setAccessibleName(tr("Erklärung"));
+    setAccessibleDescription(text);
+    setCursor(Qt::PointingHandCursor);
+    setFixedSize(sizeHint());
+    connect(this, &QAbstractButton::clicked, this, [this] { QToolTip::showText(mapToGlobal(QPoint(0, height())), toolTip(), this); });
+}
+
+void Hint::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    auto c = palette().color(QPalette::WindowText);
+    c.setAlphaF(underMouse() || hasFocus() ? 1 : .6);
+    p.setPen(QPen(c, 1.3));
+    p.drawEllipse(QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5));
+    auto f = font();
+    f.setPixelSize(11);
+    f.setBold(true);
+    p.setFont(f);
+    p.drawText(rect(), Qt::AlignCenter, "i");
+}
+
+Level::Level(const QString &name, const QString &help, const QString &unit, int lo, int hi) : unit(unit) {
+    auto v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(2);
+    auto h = new QHBoxLayout;
+    h->setSpacing(6);
+    v->addLayout(h);
+    slider = new Slider;
+    slider->setRange(lo, hi);
+    slider->setAccessibleName(name);
+    text = label({}, "strong");
+    text->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    text->setMinimumWidth(56);
+    if (name.isEmpty()) {
+        h->addWidget(slider, 1);
+    } else {
+        h->addWidget(label(name, "field"));
+        h->addWidget(new Hint(help));
+        h->addStretch();
+        v->addWidget(slider);
+    }
+    h->addWidget(text);
+    write(slider->value());
+    connect(slider, &QSlider::valueChanged, this, [this](int x) { // only by the user: show() blocks the signal
+        hold.start();
+        write(x);
+        emit moved(x);
+    });
+}
+
+void Level::write(int value) { text->setText(QStringLiteral("%1 %2").arg(value).arg(unit)); }
+
+void Level::show(int value) {
+    if (slider->isSliderDown() || (hold.isValid() && hold.elapsed() < 1500))
+        return;
+    const QSignalBlocker quiet(slider);
+    slider->setValue(value);
+    write(slider->value());
+}
 
 void Combo::paintEvent(QPaintEvent *e) {
     QComboBox::paintEvent(e);
