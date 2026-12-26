@@ -245,7 +245,13 @@ func (r *Radio) Digital(on bool) { r.mod.setLevel(on) }
 func (r *Radio) Hints() []string { return nil }
 
 // Output is what the radio measures itself while transmitting.
-func (r *Radio) Output() (watts, swr float64, ok bool) { return r.output(time.Now()) }
+func (r *Radio) Output() (watts, swr float64, at time.Time, ok bool) {
+	if m := r.meter.Load(); m != nil {
+		at = m.at
+	}
+	watts, swr, ok = r.output(time.Now())
+	return
+}
 
 const (
 	statusSize = 34              // of a status packet with power and SWR

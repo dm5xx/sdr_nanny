@@ -229,6 +229,39 @@ private slots:
         c.show(t);
         QVERIFY(!levels[1]->isHidden() && levels[1]->value() == -12);
         QVERIFY(levels[0]->isHidden() && more->isHidden() && pos("VOX") < 0);
+
+        auto level = c.findChild<QPushButton *>("level");
+        QVERIFY(level->parentWidget()->isHidden()); // no power meter
+        QSignalSpy wanted(&c, &TRXCard::levelWanted), found(&c, &TRXCard::levelled);
+        t["Level"] = QJsonObject{{"Busy", false}, {"Text", ""}, {"Done", 1}, {"DB", -9.0}}; // found before this window looked
+        c.show(t);
+        QVERIFY(!level->parentWidget()->isHidden() && found.isEmpty());
+        auto away = t;
+        away.remove("Level"); // the radio is switched off and on
+        c.show(away);
+        c.show(t);
+        QCOMPARE(found.size(), 0);
+        level->click();
+        t["Level"] = QJsonObject{{"Busy", true}, {"Text", "misst …"}, {"Done", 1}, {"DB", -9.0}};
+        c.show(t);
+        QCOMPARE(level->text(), QString("Abbrechen"));
+        level->click();
+        QCOMPARE(wanted.size(), 2);
+        QVERIFY(wanted[0][0].toBool() && !wanted[1][0].toBool());
+        t["Level"] = QJsonObject{{"Busy", false}, {"Text", "Eingepegelt"}, {"Done", 2}, {"DB", -7.4}};
+        c.show(t);
+        c.show(t);
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found[0][0].toDouble(), -7.4);
+
+        auto unlock = c.findChild<QPushButton *>("unlock");
+        QVERIFY(unlock->isHidden());
+        t["Locked"] = "Senden gesperrt";
+        c.show(t);
+        QVERIFY(!unlock->isHidden());
+        QSignalSpy released(&c, &TRXCard::unlockWanted);
+        unlock->click();
+        QCOMPARE(released.size(), 1);
     }
 
     // Each device has its marks, from the engine's list, and the picture knows every control in it.
@@ -256,8 +289,10 @@ private slots:
         QCOMPARE(at("rx/RIT increase"), int(AetherPicture::InAether)); // a "*" in the list
         pick("FTDX10");
         QCOMPARE(at("tx/ATU tune"), int(AetherPicture::InAether));
-        QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::Nowhere));
+        QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::InAether)); // RM5 and RM6
         QCOMPARE(at("vfo/Noise blanker"), int(AetherPicture::Elsewhere));
+        pick("IC7610");
+        QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::Nowhere));
         pick("SunSDR2");
         QVERIFY(box->currentText().contains("eingeschaltet"));
         QCOMPARE(at("tx/ATU tune"), int(AetherPicture::Nowhere));

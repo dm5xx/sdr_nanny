@@ -192,6 +192,15 @@ void SettingsPage::put(const QString &key, const QString &v) {
         set(key, v);
 }
 
+void SettingsPage::keep(const QString &key, const QString &v) {
+    const bool touched = value[key] != saved[key];
+    saved[key] = v;
+    if (!touched)
+        put(key, v);
+    refresh();
+    emit changed();
+}
+
 void SettingsPage::openGroup(const QString &title) {
     for (auto b : tabGroup->buttons())
         if (b->text() == title)

@@ -85,6 +85,10 @@ void Engine::setDrive(const QString &name, int percent) { send({{"Drive", QJsonO
 
 void Engine::setAudio(const QString &name, int db) { send({{"Audio", QJsonObject{{"Name", name}, {"Audio", db}}}}); }
 
+void Engine::unlock(const QString &name) { send({{"Unlock", name}}); }
+
+void Engine::setLevel(const QString &name, bool on) { send({{"Level", QJsonObject{{"Name", name}, {"On", on}}}}); }
+
 void Engine::readState() {
     while (process.canReadLine()) {
         const auto o = QJsonDocument::fromJson(process.readLine()).object();

@@ -35,6 +35,7 @@ type Config struct {
 	Port                          int
 	Announce                      []string // extra hosts that get discovery by unicast
 	MaxSlices                     int
+	SWRLimit                      float64 // more ends a transmission and locks the transmitter, 0 = off
 }
 
 // FrontEnd is the receiver hardware behind the server.
@@ -74,9 +75,10 @@ type Server struct {
 	txBy     *session // who keyed
 	tuned    *tuning  // a TUNE is on the air
 	atuOf    *atuRun  // its antenna tuner is working
-	txT      *TRX     // which transceiver is keyed
-	tail     int      // counts key changes
-	ending   int      // the tail value whose release is under way
+	level    *levelling
+	txT      *TRX // which transceiver is keyed
+	tail     int  // counts key changes
+	ending   int  // the tail value whose release is under way
 	txOn     atomic.Bool
 	hideTx   bool // no own signal in the waterfall; a setting of the radio, as in a Flex
 
@@ -248,10 +250,12 @@ type SourceInfo struct {
 type TRXInfo struct {
 	Name, State, Mic string
 	Online, TX       bool
-	Power            int      // percent, 0 = unknown
-	Drive            int      // percent, -1 = it has no such control
-	Audio            *float64 // level of the audio in dB, nil = nothing to set
+	Power            int        // percent, 0 = unknown
+	Drive            int        // percent, -1 = it has no such control
+	Audio            *float64   // level of the audio in dB, nil = nothing to set
+	Level            *LevelInfo `json:",omitempty"`
 	Hints            []string
+	Locked           string        `json:",omitempty"` // why it must not transmit until the user releases it
 	Map              []MappingInfo // what AetherSDR's controls do here
 }
 
@@ -265,13 +269,18 @@ func (s *Server) Info() Info {
 			AutoGain: r.autoGain, PeakDBFS: math.Float64frombits(r.peak.Load()), Blocks: r.wb.Blocks.Load(), Lost: r.wb.Lost.Load()})
 	}
 	for _, t := range s.trxs {
-		o := TRXInfo{Name: t.Name, State: t.rig.State(), Online: t.up, TX: t.TX, Drive: -1, Hints: t.rig.Hints()}
+		o := TRXInfo{Name: t.Name, State: t.rig.State(), Online: t.up, TX: t.TX, Drive: -1, Locked: t.lockText(), Hints: t.rig.Hints()}
 		if d, ok := t.rig.(Driver); ok {
 			o.Drive = d.Drive()
 		}
 		if t.levelled() {
-			db := 20 * math.Log10(float64(t.mic.gain))
+			db := decibel(t.mic.gain)
 			o.Audio = &db
+			if t.levelable() {
+				l := t.level
+				l.Busy = s.level != nil && s.level.t == t
+				o.Level = &l
+			}
 		}
 		if t.TX && t.up {
 			o.Map = t.mappings()

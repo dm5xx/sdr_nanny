@@ -108,6 +108,15 @@ MainWindow::MainWindow(const QStringList &args) : engine(args), updater(engine.p
     connect(overview, &Overview::autoGain, &engine, &Engine::setAutoGain);
     connect(overview, &Overview::drive, &engine, &Engine::setDrive);
     connect(overview, &Overview::audio, &engine, &Engine::setAudio);
+    connect(overview, &Overview::level, &engine, &Engine::setLevel);
+    connect(overview, &Overview::unlock, &engine, &Engine::unlock);
+    connect(overview, &Overview::levelled, this, [this](const QString &name, double db) { // kept for the next start; this engine has it already
+        const auto key = name.toLower() + "-audio-gain", value = QString::number(db);
+        if (const auto error = engine.save({{key, value}}); error.isEmpty())
+            settings->keep(key, value);
+        else
+            overview->notKept(name, error);
+    });
     connect(overview, &Overview::repair, this, [this] { open(settings->anyDevice() ? Settings : Devices); });
     connect(devices, &DevicesPage::configure, this, [this](const QString &title) {
         open(Settings);

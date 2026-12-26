@@ -187,6 +187,7 @@ func define(fs *flag.FlagSet) *program {
 	sunTrim := fs.Float64("sunsdr-trim", 0, "Pegelkorrektur des SunSDR in dB")
 	sunRef := fs.Bool("sunsdr-extref", false, "externe 10-MHz-Referenz benutzen (muss angeschlossen sein)")
 
+	swrLimit := fs.Float64("swr-limit", 3, "SWR, über dem eine Sendung endet und das Senden gesperrt wird, bis es im Fenster freigegeben ist (0 = aus); für Geräte, die es messen: FTDX10, SunSDR")
 	sounds := fs.Bool("list-audio", false, "Wiedergabe- und Aufnahmegeräte anzeigen und beenden")
 	workers := fs.Int("workers", 0, "Rechen-Threads für die FFT (0 = automatisch)")
 	simulate := fs.Bool("sim", false, "Empfänger durch künstliche Signale ersetzen")
@@ -251,6 +252,9 @@ func define(fs *flag.FlagSet) *program {
 		if (*micOut != "" || *cwPort != "" || *txOn) && *ftdx == "" {
 			return errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…")
 		}
+		if *swrLimit != 0 && !(*swrLimit >= 1.5 && *swrLimit <= 10) {
+			return errors.New("swr-limit: 1.5 bis 10, oder 0 für aus")
+		}
 		if *sun != "" && (*sunCtrl == *sunData || min(*sunCtrl, *sunData) < 1 || max(*sunCtrl, *sunData) > 65535) {
 			return errors.New("sunsdr-port und sunsdr-data-port: zwei verschiedene Ports von 1 bis 65535 angeben")
 		}
@@ -306,6 +310,7 @@ func define(fs *flag.FlagSet) *program {
 			Serial:    fmt.Sprintf("0888-%04d-6700-%04d", sn>>16%10000, sn&0xFFFF%10000),
 			Announce:  strings.Split(*announce, ","),
 			MaxSlices: min(max(*nsl, 1), 8),
+			SWRLimit:  *swrLimit,
 		}
 		if *txOn || *sunTX || icomTX {
 			cfg.Model = "FLEX-6700"

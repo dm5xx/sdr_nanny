@@ -39,6 +39,7 @@ type txAudio struct {
 	got, lost int     // packets played and refused
 	why       string  // of the last one refused
 	peak      float32 // before the limiter
+	raw       float32 // highest as it came in, see levelling
 	level     vu      // for the client's meter
 
 	// only the UDP reader touches these
@@ -138,17 +139,18 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 	default:
 		return
 	}
-	var peak float32
+	var peak, raw float32
 	y := make([]float32, len(pcm))
 	for i, v := range pcm {
 		if v != v || v > 8 || v < -8 { // never send garbage on the air
 			v = 0
 		}
+		raw = max(raw, v, -v)
 		y[i] = v * gain
 		peak = max(peak, y[i], -y[i])
 	}
 	s.mu.Lock()
-	a.peak = max(a.peak, peak)
+	a.peak, a.raw = max(a.peak, peak), max(a.raw, raw)
 	a.level.add(y, time.Now())
 	s.mu.Unlock()
 	a.out.Write(y)

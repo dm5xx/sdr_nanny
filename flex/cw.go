@@ -108,8 +108,11 @@ func (k *keyer) erase(n int) {
 	k.mu.Unlock()
 }
 
-// edge takes "cw key 1 time=0x1234 index=7". Every edge comes several times.
+// edge takes "cw key 1 time=0x1234 index=7". Every edge comes several times. The caller holds Server.mu.
 func (k *keyer) edge(x *session, down bool, m map[string]string) {
+	if t := k.s.txTRX(); down && t != nil && t.swrLock > 0 { // the radio may still transmit, then nobody would ask key()
+		return
+	}
 	now := time.Now()
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -220,7 +223,7 @@ func (k *keyer) run() {
 				for !k.pending(gen) && time.Since(idle) < cwMaxDown {
 					k.pause(idle.Add(cwMaxDown), gen)
 				}
-				if !k.pending(gen) {
+				if !k.pending(gen) || !k.current(gen) { // held too long, or flushed
 					up()
 				}
 			}

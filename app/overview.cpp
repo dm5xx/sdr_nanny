@@ -111,6 +111,27 @@ TRXCard::TRXCard(const QJsonObject &t) : Card(tr("Sender %1").arg(t["Name"].toSt
     connect(more, &QPushButton::toggled, mapped, &QWidget::setVisible);
     connect(drive, &Level::moved, this, &TRXCard::driveMoved);
     connect(audio, &Level::moved, this, &TRXCard::audioMoved);
+    box->insertWidget(box->indexOf(state), lockText = label({}, "warn", true));
+    box->insertWidget(box->indexOf(state), unlockButton = new QPushButton(tr("Senden wieder freigeben")), 0, Qt::AlignLeft);
+    unlockButton->setObjectName("unlock");
+    lockText->hide();
+    unlockButton->hide();
+    connect(unlockButton, &QPushButton::clicked, this, &TRXCard::unlockWanted);
+    levelRow = new QWidget;
+    auto row = new QHBoxLayout(levelRow);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(12);
+    row->addWidget(levelButton = new QPushButton(tr("Einpegeln")));
+    levelButton->setObjectName("level");
+    row->addWidget(levelText = label({}, "small", true), 1);
+    row->addWidget(new Hint(tr("Findet den Audio-Pegel für Digimodes: hier drücken, dann in WSJT-X „Tune“ einschalten. Das Programm sendet nicht von selbst. "
+        "Es beginnt leise und erhöht den Pegel, bis die Leistung nicht mehr steigt oder die ALC anspricht. Das dauert höchstens 15 Sekunden, bei zu hohem SWR endet die Sendung. "
+        "Vorher „RF Power“ einstellen und „Pwr“ in WSJT-X ganz aufdrehen; beim ersten Mal an der Dummy-Load.")));
+    box->insertWidget(box->indexOf(hints), levelRow);
+    connect(levelButton, &QPushButton::clicked, this, [this] {
+        problem.clear();
+        emit levelWanted(!levelling);
+    });
 }
 
 void showMapping(QWidget *to, const QJsonArray &map, const QList<int> &order) {
@@ -163,10 +184,32 @@ void TRXCard::show(const QJsonObject &t) {
     drive->show(t["Drive"].toInt());
     audio->setVisible(t["Audio"].isDouble());
     audio->show(int(std::lround(t["Audio"].toDouble())));
+    const auto level = t["Level"].toObject();
+    levelRow->setVisible(!level.isEmpty());
+    levelling = level["Busy"].toBool();
+    levelButton->setText(levelling ? tr("Abbrechen") : tr("Einpegeln"));
+    levelText->setText(level["Text"].toString() + problem);
+    const int before = levels, done = level["Done"].toInt();
+    if (!level.isEmpty()) // it is missing while the radio is away
+        levels = done;
+    if (!level.isEmpty() && before >= 0 && done > before)
+        emit levelled(level["DB"].toDouble());
+    const auto locked = t["Locked"].toString();
+    say(lockText, locked.isEmpty() ? locked : "⚠  " + locked);
+    unlockButton->setVisible(!locked.isEmpty());
     const auto map = t["Map"].toArray();
     showMap(map);
     more->setVisible(!map.isEmpty());
     mapped->setVisible(!map.isEmpty() && more->isChecked());
+}
+
+void TRXCard::notKept(const QString &error) {
+    problem = tr(" – gilt nur bis zum Neustart, Speichern ging nicht: %1").arg(error);
+}
+
+void Overview::notKept(const QString &name, const QString &error) {
+    if (auto card = trxCards.value(name))
+        card->notKept(error);
 }
 
 Overview::Overview() {
@@ -268,6 +311,9 @@ void Overview::showTRX(const QJsonArray &trx) {
             trxBox->addWidget(card = new TRXCard(t));
             connect(card, &TRXCard::driveMoved, this, [this, name](int percent) { emit drive(name, percent); });
             connect(card, &TRXCard::audioMoved, this, [this, name](int db) { emit audio(name, db); });
+            connect(card, &TRXCard::unlockWanted, this, [this, name] { emit unlock(name); });
+            connect(card, &TRXCard::levelWanted, this, [this, name](bool on) { emit level(name, on); });
+            connect(card, &TRXCard::levelled, this, [this, name](double db) { emit levelled(name, db); });
         }
         card->show(t);
     }

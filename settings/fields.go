@@ -138,6 +138,7 @@ func Groups() []Group {
 		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port, über die ein echtes FlexRadio den RX888 mitbenutzt."},
 		{Key: "update", Label: "Neue Fassungen von SDR-Nanny", Kind: Choice, Options: opts("auto|laden und einspielen", "melden|nur melden", "aus|nicht suchen"),
 			Help: "Eingespielt wird nur, wenn AetherSDR nicht verbunden ist, oder beim Beenden. Deine Einstellungen bleiben."},
+		{Key: "swr-limit", Label: "SWR-Grenze beim Senden", Help: "1.5 bis 10, 0: aus. Ist das SWR länger als etwa eine halbe Sekunde höher, endet die Sendung, und das Senden bleibt gesperrt, bis du es in der Übersicht wieder freigibst. Für FTDX10 und SunSDR; der Antennentuner darf weiter abstimmen."},
 		{Key: "workers", Label: "Rechen-Threads", Help: "0: automatisch."},
 	}})
 }

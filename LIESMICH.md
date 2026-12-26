@@ -45,6 +45,8 @@ Nach `ftdx10-tx = true` und dem Neustart geht:
 
 - **SSB, AM, FM:** mit dem Mikrofon am PC, auch aus der Ferne (`ftdx10-audio`).
 - **Digimodes:** unter Windows über den TCI-Server von AetherSDR (Port 50001). In WSJT-X (Improved oder ab 3.x) als Rig „Expert Electronics (TCI)“ wählen und TCI-Audio einschalten. Audio, Frequenz und PTT laufen darüber, Soundkarten sind nicht einzustellen. `ftdx10-audio` muss auch dafür gesetzt sein.
+- **Einpegeln (FTDX10):** RF Power einstellen, „Pwr“ in WSJT-X aufdrehen, in der Übersicht von SDR-Nanny „Einpegeln“ drücken und dann in WSJT-X „Tune“ einschalten. Das Programm sucht in höchstens 15 Sekunden den Audio-Pegel mit der vollen Leistung und merkt ihn sich. Spricht vorher die ALC an, bleibt es darunter. Es sendet nie von selbst; bei zu hohem SWR beendet es die Sendung.
+- **SWR-Schutz (FTDX10, SunSDR):** Liegt das SWR länger als etwa eine halbe Sekunde über `swr-limit` (ab Werk 3), beendet das Programm die Sendung und sperrt das Senden, bis du es in der Übersicht mit „Senden wieder freigeben“ erlaubst. Der Antennentuner darf auch gesperrt abstimmen. 0 schaltet den Schutz aus. Er ersetzt nicht die Schutzschaltung des Geräts; wer am Gerät selbst sendet, den unterbricht er nicht.
 - **CW:** Text und Makros aus AetherSDR oder eine Taste am PC (`ftdx10-cw`).
 
 ### Einstellungen am FTDX10
@@ -166,7 +168,7 @@ Die Seite „Weltkarte“ zeigt die öffentlichen KiwiSDR, Web-888 und OpenWebRX
 
 ## Was nicht geht
 
-- Leistung und SWR in AetherSDR gibt es nur beim SunSDR, bei den anderen Geräten bitte am Gerät ablesen. ALC-Anzeige und VOX gibt es nicht.
+- Leistung und SWR in AetherSDR gibt es beim SunSDR und beim FTDX10 (dort Näherungswerte aus seinen Anzeigen), bei Icom bitte am Gerät ablesen. ALC-Anzeige und VOX gibt es nicht.
 - **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.

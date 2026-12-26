@@ -19,6 +19,8 @@ public:
     void setAutoGain(const QString &name);
     void setDrive(const QString &name, int percent);
     void setAudio(const QString &name, int db);
+    void unlock(const QString &name); // allow transmitting again after too high a SWR
+    void setLevel(const QString &name, bool on); // measure the right audio level, see flex/level.go
 
     // One-shot calls of the same program. An empty object and *error on failure.
     QJsonObject describe(QString *error) const;

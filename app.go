@@ -33,7 +33,12 @@ type appCommand struct {
 		Name  string
 		Audio float64 // dB
 	}
-	Quit bool
+	Level *struct {
+		Name string
+		On   bool // false gives it up
+	}
+	Unlock string // the transmitter to release after too high a SWR
+	Quit   bool
 }
 
 // appState is one line to the window.
@@ -79,7 +84,7 @@ func serveApp(p *program, bad error, sig <-chan os.Signal, in io.Reader, out, lo
 			if c.Quit {
 				return
 			}
-			if c.Gain != nil || c.Drive != nil || c.Audio != nil {
+			if c.Gain != nil || c.Drive != nil || c.Audio != nil || c.Level != nil || c.Unlock != "" {
 				if s == nil {
 					select {
 					case s = <-server:
@@ -92,6 +97,12 @@ func serveApp(p *program, bad error, sig <-chan os.Signal, in io.Reader, out, lo
 				}
 				if a := c.Audio; a != nil {
 					s.SetAudio(a.Name, a.Audio)
+				}
+				if c.Unlock != "" {
+					s.Unlock(c.Unlock)
+				}
+				if l := c.Level; l != nil {
+					s.Level(l.Name, l.On)
 				}
 				if d := c.Drive; d != nil {
 					s.SetDrive(d.Name, d.Drive)

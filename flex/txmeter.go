@@ -17,9 +17,9 @@ const (
 )
 
 // Wattmeter is a Rig that measures its output while transmitting. swr is
-// 0 while there is too little power to measure one; it is never made up.
+// 0 while there is too little power to measure one; it is never made up. at is when it was measured.
 type Wattmeter interface {
-	Output() (watts, swr float64, ok bool)
+	Output() (watts, swr float64, at time.Time, ok bool)
 }
 
 func (s *Server) hasWattmeter() bool {
@@ -53,7 +53,7 @@ func (x *session) txMeters() (m []meterVal) {
 			m = append(m, meterVal{meterPower, 0}) // 0 dBm is what a FlexRadio reports without a carrier
 		} else if s.txT != nil {
 			if w, ok := s.txT.rig.(Wattmeter); ok {
-				if p, swr, ok := w.Output(); ok {
+				if p, swr, _, ok := w.Output(); ok {
 					m = append(m, meterVal{meterPower, max(0, 10*math.Log10(max(p, 1e-3)*1000))})
 					if swr >= 1 { // else nothing: the client then takes it as absent
 						m = append(m, meterVal{meterSWR, swr})

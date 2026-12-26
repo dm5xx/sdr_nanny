@@ -42,16 +42,28 @@ class TRXCard : public Card {
 public:
     explicit TRXCard(const QJsonObject &trx);
     void show(const QJsonObject &trx);
+    void notKept(const QString &error); // the level found could not be saved
 
 signals:
     void driveMoved(int percent);
     void audioMoved(int db);
+    void levelWanted(bool on);
+    void unlockWanted();
+    void levelled(double db); // found by measuring
 
 private:
     void showMap(const QJsonArray &map);
     Pill *allowed;
     QLabel *state, *mic, *hints;
     Level *drive, *audio;
+    QLabel *lockText;
+    QPushButton *unlockButton;
+    QWidget *levelRow;
+    QPushButton *levelButton;
+    QLabel *levelText;
+    int levels = -1; // found so far by this engine
+    bool levelling = false;
+    QString problem;
     QPushButton *more; // unfolds what AetherSDR's controls do here
     QWidget *mapped;
     QJsonArray shown;
@@ -62,6 +74,7 @@ class Overview : public QScrollArea {
 public:
     Overview();
     void show(const QJsonObject &info, const QJsonArray &slices);
+    void notKept(const QString &name, const QString &error);
     void clear(const QString &error, const QString &fix = {}); // the engine does not run; fix: what repair() opens
 
 signals:
@@ -69,6 +82,9 @@ signals:
     void autoGain(const QString &name);
     void drive(const QString &name, int percent);
     void audio(const QString &name, int db);
+    void level(const QString &name, bool on);
+    void unlock(const QString &name);
+    void levelled(const QString &name, double db);
     void repair();
     void restart();
 

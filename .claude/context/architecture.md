@@ -70,7 +70,12 @@ never touched. Tried again right before installing (engine `-version`, window `-
   the session reads (`pump`) instead of sleeping. The scope output is switched off only after receive is confirmed.
 - `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.
 - Transmit meters (`flex/txmeter.go`): AetherSDR shows only what is defined as a meter. Audio level for every TRX with `mic`, forward power and SWR for
-  a `Wattmeter` (SunSDR: both are floats in status packet 0x1F, `parseMeter`; offset 8, used for the power until 2026-12-26, is the reflected voltage). AetherSDR draws it on a fixed 0-120 W scale for a Flex: 4 W look like nothing, never an invented SWR.
+  a `Wattmeter` (SunSDR: both are floats in status packet 0x1F, `parseMeter`; offset 8, used for the power until 2026-12-26, is the reflected voltage; FTDX10: `RM5`/`RM6` while keyed, `rig/meter.go`). AetherSDR draws it on a fixed 0-120 W scale for a Flex: 4 W look like nothing, never an invented SWR.
+- Levelling (`flex/level.go`, button „Einpegeln“): for a rig that is a `Wattmeter` and whose audio level is set here (FTDX10). It never keys, it waits for a DAX tone
+  (WSJT-X "Tune"), raises the level from -30 dB until the power saturates or, for an `ALCMeter`, the ALC rises; every failure restores the old level, SWR > 3 also unkeys.
+  The window writes the result with `-save` without restarting the engine (`SettingsPage::keep`). `levelALC` is a guess: the log of a real run has the values.
+- SWR protection (`flex/swr.go`, `swr-limit`, user decision 2026-12-26): three readings above the limit unkey and lock the transmitter (`TRX.swrLock`) until the window sends
+  `Unlock`; a restart of the engine releases it, too. The tuner (`atuOf`) is excepted. Only for a `Wattmeter`.
 - Own signal in the panadapter (`flex/pan.go` `SelfView`, `dsp/ownspec.go`): the SunSDR sends no samples while keyed, so pans on its own receiver show
   the spectrum of the samples handed to it, full scale 10 dB below the top of the pan (relative, not dBm). Display only: audio, S-meter and DAX stay silent.
   AetherSDR makes its waterfall rows from it if `show_tx_in_waterfall=1` (`Server.hideTx`, on at start). `OwnSpec.Write` must never wait for a renderer: the transmit loop has 5 ms a packet.

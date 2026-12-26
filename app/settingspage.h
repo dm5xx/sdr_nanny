@@ -19,6 +19,7 @@ public:
     void setBusy(bool busy);
     QString get(const QString &key) const { return value[key].toString(); }
     void put(const QString &key, const QString &v); // as if the user had changed the field
+    void keep(const QString &key, const QString &v); // is in the file already, without the user's other changes
     QJsonArray groups() const { return about["Groups"].toArray(); }
     void openGroup(const QString &title);
     bool anyDevice() const;

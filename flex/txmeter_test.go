@@ -12,7 +12,7 @@ type wattRig struct {
 	ok     bool
 }
 
-func (r *wattRig) Output() (float64, float64, bool) { return r.w, r.swr, r.ok }
+func (r *wattRig) Output() (float64, float64, time.Time, bool) { return r.w, r.swr, time.Now(), r.ok }
 
 func meterOf(m []meterVal, id int) float64 {
 	for _, v := range m {

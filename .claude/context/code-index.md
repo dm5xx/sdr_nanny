@@ -143,6 +143,13 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - Server: KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, hf, HasKiwi
 - halfBand: step
 
+### flex/level.go
+- types: ALCMeter, levelling, LevelInfo
+- funcs: decibel, factor
+- TRX: levelable
+- levelling: set
+- Server: Level, levelFailed, levelDone, tickLevel
+
 ### flex/mapping.go
 - types: Mapper
 - TRX: controls, control, mappings
@@ -195,6 +202,10 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - types: Source, Inputs
 - Source: antenna, names, connect, online, Sink, SetOnline, maxHz, baseHz, lo, rel, span, follow, window, view, SetGain, updateCal, calDB, EnableAutoGain, StartGain, UserGain, tick, Load, hasNB, hasRIT
 - Server: AddSource, tellAntennas, firstOnline, source, pick, pickFor, antennas
+
+### flex/swr.go
+- Server: tickSWR, lockSWR, Unlock
+- TRX: lockText
 
 ### flex/trx.go
 - types: Rig, Driver, TRX
@@ -252,6 +263,11 @@ Package rig drives a transceiver that follows the transmit slice.
 - funcs: sameMode, guards, hasData
 - guard: ask
 - Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, Owed, quiet, bus, unkey, poll, setMode, inPlace, session
+
+### rig/meter.go
+- types: output
+- funcs: scale
+- FTDX10: Output, ALC, readOutput
 
 ### rig/scope.go
 - types: IcomRX, scopeRun
@@ -413,16 +429,19 @@ Package update looks for a newer release on the web server, checks its signature
 - dsp/stretch_test.go
 - flex/aether_test.go
 - flex/direct_test.go
+- flex/level_test.go
 - flex/live_test.go
 - flex/owrx_test.go
 - flex/pan_test.go
 - flex/remote_test.go
 - flex/server_test.go
 - flex/silent_test.go
+- flex/swr_test.go
 - flex/tune_test.go
 - flex/txmeter_test.go
 - rig/ftdx10_test.go
 - rig/icom_test.go
+- rig/meter_test.go
 - rig/scope_test.go
 - rig/serial_windows_test.go
 - rx888/rx888_test.go

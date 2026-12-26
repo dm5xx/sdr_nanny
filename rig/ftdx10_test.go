@@ -30,6 +30,10 @@ type fakeYaesu struct {
 	ids  int  // sessions
 	dead bool // the link is lost
 	pc   string
+	rm   [2]int // PO and SWR meter; rmNo: "?" = refused, "-" = silent
+	rmNo string
+	rms  int                  // times asked
+	alc  int                  // -1 = silent
 	lag  time.Duration        // until an answer arrives
 	when map[string]time.Time // last command of each kind: FA, TX0, TX1, PC, AC002
 
@@ -80,8 +84,24 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 		ans(f.mode)
 	case c == "TX":
 		ans(fmt.Sprint(f.tx))
+	case c == "RM4":
+		if f.alc >= 0 {
+			ans(fmt.Sprintf("%03d000", f.alc))
+		}
+	case c == "RM5" || c == "RM6":
+		f.rms++
+		switch f.rmNo {
+		case "":
+			ans(fmt.Sprintf("%03d000", f.rm[c[2]-'5']))
+		case "?":
+			f.out = append(f.out, "?;"...)
+		}
 	case c == "PC":
-		ans("050")
+		if f.pc != "" {
+			ans(f.pc)
+		} else {
+			ans("050")
+		}
 	case c == "ID":
 		f.ids++
 		ans("0761")

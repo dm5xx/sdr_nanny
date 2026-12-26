@@ -423,7 +423,7 @@ func (x *session) txStream() uint32 { return 0x84000000 | x.handle&0xFF<<8 | 2 }
 
 func (x *session) interlock() {
 	s := x.s
-	if t := s.txTRX(); t != nil && t.TX && t.up || s.txOn.Load() {
+	if t := s.txTRX(); t != nil && t.TX && t.up && t.swrLock == 0 || s.txOn.Load() {
 		st, h := "READY", s.txSlice().owner()
 		if s.txOn.Load() {
 			st = "TRANSMITTING"

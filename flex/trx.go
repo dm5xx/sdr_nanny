@@ -38,6 +38,11 @@ type TRX struct {
 	ctl map[string]int // last reported controls, see Mapper
 	led *slice         // the slice the radio follows, guarded by Server.mu
 
+	level   LevelInfo // guarded by Server.mu
+	swrHigh int       // readings above the limit in this transmission
+	swrAt   time.Time // the reading looked at last
+	swrLock float64   // the SWR that locked it, 0 = not locked
+
 	remote bool // only the listening half of a Remote; not among Server.trxs
 }
 
@@ -61,7 +66,11 @@ func (s *Server) SetAudio(name string, db float64) bool {
 	defer s.mu.Unlock()
 	for _, t := range s.trxs {
 		if t.Name == name && t.levelled() {
-			t.mic.gain = float32(math.Pow(10, min(max(db, -40), 20)/20))
+			if s.level != nil && s.level.t == t {
+				s.levelFailed("von Hand verstellt")
+				t.level.Text = ""
+			}
+			t.mic.gain = factor(min(max(db, -40), 20))
 			return true
 		}
 	}
@@ -299,6 +308,13 @@ func (s *Server) key(x *session) bool {
 	if s.txT != nil && s.txT != t || s.atuOf != nil || s.tuned != nil {
 		return false // never two transmitters at once
 	}
+	if t.swrLock > 0 {
+		logf("[%s] sendet nicht: %s", t.Name, t.lockText())
+		return false
+	}
+	if s.txBy == nil {
+		t.swrHigh = 0
+	}
 	if t.mic != nil && s.txBy == nil {
 		t.mic.out.Reset()
 		if d, ok := t.mic.out.(interface{ Digital(bool) }); ok {
@@ -401,6 +417,8 @@ func (s *Server) tickTRX() {
 			}
 		}
 	}
+	s.tickLevel(time.Now())
+	s.tickSWR()
 	// AetherSDR pings every second. A client that keyed and fell silent has
 	// crashed or lost its network.
 	if x := s.txBy; x != nil && (!s.sessions[x] || time.Since(x.seen) > 4*time.Second) {

@@ -55,6 +55,9 @@ type FTDX10 struct {
 	undone   bool // a start was taken back before it went out
 	after    leave
 	tuning   bool // only Run: the antenna tuner was started and its end not seen yet
+	out      output
+	noMeter  bool // it did not answer in the last transmission
+	noALC    int  // only Run: times in a row it did not tell its ALC
 	owed     bool // only Run: we keyed and the radio has not been seen on receive since
 
 	kmu  sync.Mutex
@@ -206,7 +209,11 @@ func (r *FTDX10) tickControls(p io.ReadWriter) error {
 func (r *FTDX10) Hints() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]string(nil), r.hints...)
+	h := append([]string(nil), r.hints...)
+	if r.noMeter {
+		h = append(h, noMeterHint)
+	}
+	return h
 }
 
 // check reads the menu settings that matter; it changes none.
@@ -215,10 +222,10 @@ func (r *FTDX10) check(p io.ReadWriter) {
 	is := func(item string) string { v, _ := ask(p, "EX"+item, true); return v }
 	if r.WantUSB {
 		if is("010113") == "0" {
-			h = append(h, "SSB MOD SOURCE steht auf MIC – für das PC-Mikrofon auf REAR stellen (RADIO SETTING, MODE SSB)")
+			h = append(h, "Nur für SSB mit dem PC-Mikrofon, nicht für FT8: SSB MOD SOURCE steht auf MIC – auf REAR stellen (RADIO SETTING, MODE SSB)")
 		}
 		if is("010114") == "0" {
-			h = append(h, "REAR SELECT steht auf DATA – auf USB stellen (RADIO SETTING, MODE SSB)")
+			h = append(h, "Nur für SSB mit dem PC-Mikrofon, nicht für FT8: REAR SELECT steht auf DATA – auf USB stellen (RADIO SETTING, MODE SSB)")
 		}
 	}
 	if r.CWPort != "" {
@@ -365,7 +372,7 @@ func ask(p io.ReadWriter, cmd string, answer bool) (string, error) {
 			if strings.HasPrefix(a, cmd) {
 				return a[len(cmd):], nil
 			}
-			if a == "?" && (strings.HasPrefix(cmd, "EX") || slices.Contains(slices.Collect(maps.Values(yaesuControls)), cmd)) {
+			if a == "?" && (strings.HasPrefix(cmd, "EX") || strings.HasPrefix(cmd, "RM") || slices.Contains(slices.Collect(maps.Values(yaesuControls)), cmd)) {
 				return "", nil // no such menu item or control in this firmware
 			}
 		}
@@ -478,8 +485,10 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	r.mu.Unlock()
 	var hold time.Time         // ignore the dial until then, our own change is on its way
 	var moved, ended time.Time // the last frequency written, the last end of a transmission
+	r.noALC = 0
 	r.check(p)
 	var tuner time.Time // when the antenna tuner was started, zero if it is not working
+	misses := 0         // of the output meters
 	stopped := false    // it was told to stop, the server waits for the end
 	t := time.NewTicker(200 * time.Millisecond)
 	defer t.Stop()
@@ -616,7 +625,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 					if _, err = ask(p, "TX1", false); err != nil {
 						return err
 					}
-					keyedAt, done = time.Now(), gen
+					keyedAt, done, misses = time.Now(), gen, 0
 				} else if !again {
 					done = gen
 					log.Printf("[ftdx10] Senden nicht möglich: Frequenz oder Betriebsart am Gerät anders als im Slice")
@@ -710,6 +719,14 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		}
 		if edge && now && r.Keyed != nil {
 			r.Keyed(true)
+		}
+		r.mu.Lock()
+		ending := !keyedAt.IsZero() && !r.key // that comes first
+		r.mu.Unlock()
+		if now && !ending && tuner.IsZero() {
+			if err = r.readOutput(p, &misses); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-stop:
