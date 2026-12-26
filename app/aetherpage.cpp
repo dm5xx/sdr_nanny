@@ -165,6 +165,26 @@ void AetherPage::choose(int i) {
     showMapping(table, map, {AetherPicture::Nowhere, AetherPicture::OnCard, AetherPicture::InAether, AetherPicture::Elsewhere});
 }
 
+void AetherPage::chooseReceiver(const QJsonArray &slices) {
+    if (slices.isEmpty())
+        return;
+    auto slice = slices.first().toObject();
+    for (const auto &s : slices)
+        if (s.toObject()["Active"].toBool()) {
+            slice = s.toObject();
+            break;
+        }
+    int internet = -1; // its receivers have names of their own
+    for (int i = 0; i < devices.size(); ++i) {
+        const auto o = devices[i].toObject();
+        if (o["Antennas"].toArray().contains(slice["Source"]))
+            return choose(i);
+        if (o["Switch"].toString().isEmpty())
+            internet = i;
+    }
+    choose(internet);
+}
+
 void AetherPage::setInstalled(const QString &version) {
     installed = version;
     tell();

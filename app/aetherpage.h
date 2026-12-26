@@ -43,6 +43,7 @@ public:
     void setInstalled(const QString &version);          // AetherSDR on this computer, or empty
     void setUnknown(const QStringList &what);           // what AetherSDR asked for and the engine does not know
     void choose(int device);
+    void chooseReceiver(const QJsonArray &slices);      // the device behind the active slice; without slices nothing changes
     AetherPicture *picture;
 
 private:

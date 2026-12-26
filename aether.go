@@ -20,29 +20,31 @@ import (
 
 // aetherDevice is what AetherSDR's controls do with one kind of device, whether it is connected or not.
 type aetherDevice struct {
-	Maker, Title, Switch string // Maker and Switch as in settings.Group; empty: receivers on the internet
+	Maker, Title, Switch string   // Maker and Switch as in settings.Group; empty: receivers on the internet
+	Antennas             []string // names of its receiver in AetherSDR; none: a transmitter only, or the internet (any other name)
 	Map                  []flex.MappingInfo
 }
 
 // aetherDevices lists every device this program supports, for the page "AetherSDR" of the window.
 func aetherDevices() []aetherDevice {
-	only := func(maker, title, key string) aetherDevice {
-		return aetherDevice{maker, title, key, flex.DeviceMappings(flex.Samples, nil)}
+	only := func(maker, title, key string, antennas ...string) aetherDevice {
+		return aetherDevice{maker, title, key, antennas, flex.DeviceMappings(flex.Samples, nil)}
 	}
-	l := []aetherDevice{only("RX888", "RX888", "rx888"), only("SDRplay", "SDRplay", "sdrplay-on")}
+	// The SDRplay is called FTDX10 while it sits on that transceiver's RF tap (main.go).
+	l := []aetherDevice{only("RX888", "RX888", "rx888", "RX888"), only("SDRplay", "SDRplay", "sdrplay-on", "SDRPLAY", "FTDX10")}
 	for _, m := range airspyhf.Models {
-		l = append(l, only("Airspy", m.Name, m.Key))
+		l = append(l, only("Airspy", m.Name, m.Key, m.Antenna))
 	}
-	l = append(l, aetherDevice{"Internet", "KiwiSDR und Web-888", "", flex.DeviceMappings(flex.InternetReceiver, nil)},
-		aetherDevice{"Yaesu", "FTDX10", "ftdx10-on", flex.DeviceMappings(flex.NoReception, &flex.Offer{Rig: &rig.FTDX10{}, Controls: rig.ControlNames, Mic: true})})
+	l = append(l, aetherDevice{"Internet", "KiwiSDR und Web-888", "", nil, flex.DeviceMappings(flex.InternetReceiver, nil)},
+		aetherDevice{"Yaesu", "FTDX10", "ftdx10-on", nil, flex.DeviceMappings(flex.NoReception, &flex.Offer{Rig: &rig.FTDX10{}, Controls: rig.ControlNames, Mic: true})})
 	sun := sunsdr.New("")
 	var controls []string
 	for k := range sun.Controls() {
 		controls = append(controls, k)
 	}
-	l = append(l, aetherDevice{"Expert Electronics", "SunSDR2 PRO", "sunsdr-on", flex.DeviceMappings(flex.Samples, &flex.Offer{Rig: sun, Controls: controls, Mic: true})})
+	l = append(l, aetherDevice{"Expert Electronics", "SunSDR2 PRO", "sunsdr-on", []string{"SUNSDR"}, flex.DeviceMappings(flex.Samples, &flex.Offer{Rig: sun, Controls: controls, Mic: true})})
 	for _, m := range rig.IcomModels {
-		l = append(l, aetherDevice{"Icom", m.Name, strings.ToLower(m.Name) + "-on",
+		l = append(l, aetherDevice{"Icom", m.Name, strings.ToLower(m.Name) + "-on", []string{m.Name},
 			flex.DeviceMappings(flex.OwnReceiver, &flex.Offer{Rig: &rig.Icom{Model: m}, Controls: rig.ControlNames, Mic: true})})
 	}
 	return l

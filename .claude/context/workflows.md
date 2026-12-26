@@ -38,6 +38,7 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 - `test_app.exe` prints nothing to a redirected stdout: use `-o file,txt`.
 - `packaging/deploy.py` instead of `windeployqt`: the latter leaves out the libraries Qt itself needs from MSYS2.
 - `test/*.py` need Linux (pseudo terminals, 127.0.0.2): run them in WSL (`test.ps1` does). `mic.py` needs ffmpeg/libopus.
+- WSL device scripts fail (too few samples/s) while SDR-Nanny and AetherSDR are in use on this PC (2026-12-26): ask the user to close them first.
 - `test/nanny.py` is timing sensitive (CW, audio gaps) on a loaded PC: run it alone before counting a failure.
 - Ports: TCP 4992, UDP 4991-4993, TCP 8073 (status page), 8074+ (OpenWebRX), UDP 50001/50002 (SunSDR).
 - Test targets (user decision 2026-12-25): internet receivers (OpenWebRX, KiwiSDR/Web-888) are tested against real

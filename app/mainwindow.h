@@ -51,6 +51,7 @@ private:
     QString trouble;         // why an update did not work
     After after = Nothing;
     bool clients = false;
+    QJsonArray heard;        // the slices of the last report
     bool sessionEnds = false; // Windows is logging off: do not start the engine again
 
     QList<QPushButton *> nav;

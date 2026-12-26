@@ -31,7 +31,7 @@ the engine. `SDR_NANNY_ENGINE` names another engine (tests), `SDR_NANNY_DIRECTOR
 and Einstellungen all change `SettingsPage` (`put`) and share its footer. The map (`worldmap.cpp`) is drawn from `app/world.bin`.
 
 Page AetherSDR (`aetherpage.cpp`): pictures of AetherSDR's panels (`app/aether.png`, places in `aether.json`, made by `tools/aether_shots.py`), marked per
-device from `flex.DeviceMappings` (`flex/aether.go`; static, via `-describe`, no device needed). `TestAetherControls` demands one decision for every
+device from `flex.DeviceMappings` (`flex/aether.go`; static, via `-describe`, no device needed). Opening it chooses the device behind the active slice (`chooseReceiver`, names in `aetherDevice.Antennas`). `TestAetherControls` demands one decision for every
 control in the pictures. A switch no device has goes back to its true value (`lacking`); a key or command never heard of is echoed and shown (`strange`).
 
 Updates (`update/`, `app/updater.cpp`): the engine does the work in one-shot calls (`-update-run=look|fetch|install`): signed manifest (Ed25519), SHA-256,

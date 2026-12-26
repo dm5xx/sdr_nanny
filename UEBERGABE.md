@@ -1,4 +1,4 @@
-# Übergabe SDR-Nanny (Stand 26.12.2026, Version 3.9.0)
+# Übergabe SDR-Nanny (Stand 26.12.2026, Version 3.9.1)
 
 ## 1. Worum es geht
 

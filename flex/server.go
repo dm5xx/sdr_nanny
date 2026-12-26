@@ -230,6 +230,7 @@ type SliceInfo struct {
 	Letter, Mode, Source string
 	Freq, DBm            float64
 	TX                   string // the transmitter behind it, if it carries the TX
+	Active               bool   // the one selected in its AetherSDR
 }
 
 type SourceInfo struct {
@@ -292,7 +293,7 @@ func (s *Server) Info() Info {
 			if l.tx {
 				t = "  sendet über " + l.trx.name()
 			}
-			d := SliceInfo{Letter: l.letter(), Mode: l.p.Mode, Source: l.src.Name, Freq: l.p.Freq, DBm: l.rx.SMeter()}
+			d := SliceInfo{Letter: l.letter(), Mode: l.p.Mode, Source: l.src.Name, Freq: l.p.Freq, DBm: l.rx.SMeter(), Active: l.active}
 			if l.tx {
 				d.TX = l.trx.name()
 			}

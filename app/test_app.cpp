@@ -143,10 +143,18 @@ private slots:
 
     // A client opens a slice the way AetherSDR does.
     void showsSlices() {
-        write("");
+        write("sdrplay-on = true\n");
         MainWindow w(args());
         w.show();
         QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
+        const auto receiving = [&] {
+            int n = 0;
+            for (auto card : w.findChildren<SourceCard *>())
+                for (auto p : card->findChildren<Pill *>())
+                    n += p->text() == "Empfang";
+            return n;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(receiving(), 2, 20000); // "Bereit" is said with the first one
         QTcpSocket c;
         c.connectToHost("127.0.0.1", port.toUShort());
         QVERIFY(c.waitForConnected(3000));
@@ -159,6 +167,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(w.findChild<QLabel *>("letter"), 8000);
         QCOMPARE(w.findChild<QLabel *>("dial")->text(), "14.074,000 kHz");
         shot(w, "slices");
+        // The page AetherSDR opens with the device that receives, not with the first one switched on.
+        auto box = w.findChild<AetherPage *>()->findChild<Combo *>();
+        w.open(MainWindow::Aether);
+        QVERIFY(box->currentText().startsWith("RX888"));
+        w.open(MainWindow::Home);
+        c.write("C5|slice create pan=" + pan + " freq=7.074 rxant=SDRPLAY mode=LSB\n"); // the new one is active
+        QTRY_COMPARE_WITH_TIMEOUT(w.findChildren<QLabel *>("letter").size(), 2, 8000);
+        w.open(MainWindow::Aether);
+        QVERIFY(box->currentText().startsWith("SDRplay"));
+        w.open(MainWindow::Home);
         int n = 0;
         w.ask = [&](const QString &q) { n += q.contains("verbunden"); return false; };
         w.close();
@@ -246,6 +264,17 @@ private slots:
         QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::InAether));
         page.load(d);
         QVERIFY(box->currentText().startsWith("SunSDR2")); // saving settings does not change the page
+        const auto hear = [&](const char *source) { page.chooseReceiver({QJsonObject{{"Source", "RX888"}}, QJsonObject{{"Source", source}, {"Active", true}}}); };
+        hear("IC7610");
+        QVERIFY(box->currentText().startsWith("IC7610"));
+        hear("FTDX10"); // its receiver is the SDRplay on the RF tap
+        QVERIFY(box->currentText().startsWith("SDRplay"));
+        hear("MYKIWI");
+        QVERIFY(box->currentText().startsWith("KiwiSDR"));
+        page.chooseReceiver({QJsonObject{{"Source", "SUNSDR"}}}); // none is active
+        QVERIFY(box->currentText().startsWith("SunSDR2"));
+        page.chooseReceiver({}); // nobody listens
+        QVERIFY(box->currentText().startsWith("SunSDR2"));
         if (const auto to = qEnvironmentVariable("SDR_NANNY_SHOTS"); !to.isEmpty())
             for (const auto &x : d["Aether"].toArray()) {
                 AetherPicture p;

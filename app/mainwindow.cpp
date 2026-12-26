@@ -134,6 +134,7 @@ MainWindow::MainWindow(const QStringList &args) : engine(args), updater(engine.p
         if (clients)
             alone.start();
         overview->show(info, slices);
+        heard = slices;
         pictures->setUnknown(info["Unknown"].toVariant().toStringList());
         if (after == Nothing)
             info["Online"].toBool() ? state->set(tr("Bereit für AetherSDR"), Pill::Good) : state->set(tr("Sucht Empfänger"), Pill::Warning);
@@ -183,6 +184,8 @@ void MainWindow::open(int page) {
     // Qt would hand the focus on to the last slider of the new page, and the next key would move it.
     if (auto f = focusWidget(); f && pages->isAncestorOf(f))
         centralWidget()->setFocus();
+    if (page == Aether)
+        pictures->chooseReceiver(heard);
     pages->setCurrentIndex(page);
     settings->footer->setVisible(page == Devices || page == Map || page == Settings);
 }
@@ -211,6 +214,7 @@ void MainWindow::finish(After what) {
 
 void MainWindow::stopped(QString error) { // a copy: start clears the original
     clients = false;
+    heard = {};
     const After what = after;
     after = Nothing;
     bad = !error.isEmpty() || bad;
