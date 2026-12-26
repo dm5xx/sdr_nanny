@@ -82,6 +82,15 @@ type Receiver struct {
 	auto   atomic.Uint64 // the threshold in use while AGCAuto, float64 bits; 0 = not known yet
 	Pause  *atomic.Bool  // while true, what comes in says nothing about the noise; may be nil
 
+	// Own may replace a block at AudioRate beside the carrier (full scale = 1) by the station's own transmission; it leaves x alone
+	// and returns false if there is none. Called by the goroutine that feeds the receiver; may be nil.
+	Own   func(x []complex64, p *RxParams) bool
+	owned bool
+	rest  struct { // the AGC of the other one: a weak answer after the own signal is heard at once
+		env, gain float64
+		hang      int
+	}
+
 	direct     bool // fed by Audio
 	dbm, shift float64
 
@@ -222,7 +231,38 @@ func (r *Receiver) setFilter(p *RxParams) {
 	r.taps = h
 }
 
+// ownLevel is what the own transmission counts as at full scale: strong, but not too loud with a fixed gain.
+const ownLevel = -60 // dBm
+
+// own puts the station's own transmission in place of what was received.
+func (r *Receiver) own() bool {
+	if r.Own == nil {
+		return false
+	}
+	x := r.in[aFFT-aBlock:]
+	on := r.Own(x, r.par.Load())
+	if on != r.owned { // nothing of the one may be heard with the gain of the other
+		r.owned = on
+		clear(r.in[:aFFT-aBlock])
+		clear(r.ahead)
+		r.env, r.rest.env = r.rest.env, r.env
+		r.gain, r.rest.gain = r.rest.gain, r.gain
+		r.hang, r.rest.hang = r.rest.hang, r.hang
+	}
+	if on {
+		a := complex(float32(math.Pow(10, (ownLevel-math.Float64frombits(r.calDB.Load()))/20)), 0)
+		for i := range x {
+			x[i] *= a
+		}
+	}
+	return on
+}
+
 func (r *Receiver) block(p *RxParams) {
+	own := r.own()
+	if own {
+		p = r.par.Load() // Audio has changed it for the radio's sound
+	}
 	if c := r.cur; c == nil || c.Lo != p.Lo || c.Hi != p.Hi {
 		r.setFilter(p)
 	}
@@ -244,7 +284,7 @@ func (r *Receiver) block(p *RxParams) {
 		pw += float64(real(v)*real(v) + imag(v)*imag(v))
 	}
 	dbm := 10*math.Log10(pw/aBlock+1e-20) + math.Float64frombits(r.calDB.Load())
-	if r.direct {
+	if r.direct && !own {
 		dbm = r.dbm
 	}
 	sm := r.SMeter()
@@ -437,7 +477,7 @@ func (r *Receiver) agc(p *RxParams) {
 	for _, v := range r.audio {
 		pk = max(pk, float64(abs32(v)))
 	}
-	if r.Pause != nil && r.Pause.Load() {
+	if r.owned || r.Pause != nil && r.Pause.Load() {
 		r.noise.restart()
 	} else if k := r.noise.add(p, cal, pk); k > 0 && p.AGCAuto {
 		t := min(max(-60-cal-20*math.Log10(k), 1), 100)

@@ -105,7 +105,7 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 ### dsp/receiver.go
 - types: RxParams, Receiver, noise, lms
 - funcs: NewReceiver, newReceiver, limit, newLMS, abs32, kaiser, bessel
-- Receiver: SetParams, SMeter, process, blank, setFilter, block, demod, AutoAGCT, agc, squelch
+- Receiver: SetParams, SMeter, process, blank, setFilter, own, block, demod, AutoAGCT, agc, squelch
 - noise: restart, add
 - lms: run
 
@@ -141,8 +141,9 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - iqData: samples
 
 ### flex/cw.go
-- types: cwEdge, cwChar, keyer
+- types: cwEdge, cwChar, keyer, cwClock
 - funcs: logf, newKeyer
+- cwClock: at
 - keyer: kick, flush, reset, send, erase, edge, run, current, busy, end, pending, drop, shift, firstAt, wait, pause, setWPM, setHang
 - session: cwx, cwStatus, cwCmd
 
@@ -174,6 +175,14 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - types: ifAddr
 - funcs: localAddrs, reuse
 - Server: announce, routeTo, discoveryText
+
+### flex/onair.go
+- types: airing, airTap, heardMic, relayAir, airSlice
+- airing: cw, start, move, stop, audio, put, key, claim, edge, wake, text, erase, extend, fill, band, listen
+- TRX: key
+- heardMic: Write
+- relaySession: airSlice, airStatus, airCommand, airHand, airPacket
+- airSlice: freq
 
 ### flex/owrx.go
 - types: OWRX, owrxSess, imaCodec
@@ -256,8 +265,9 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - session: atuStatus
 
 ### flex/txaudio.go
-- types: Mic, txAudio, upsampler
-- funcs: refusal
+- types: Mic, txAudio, txDecoder, upsampler
+- funcs: sane, refusal
+- txDecoder: pcm
 - Server: readTX, txPacket
 - txAudio: report
 - upsampler: run
@@ -471,6 +481,7 @@ Package update looks for a newer release on the web server, checks its signature
 - flex/kiwi_test.go
 - flex/level_test.go
 - flex/live_test.go
+- flex/onair_test.go
 - flex/owrx_test.go
 - flex/pan_test.go
 - flex/relay_test.go

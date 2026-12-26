@@ -64,7 +64,7 @@ func (s *Server) tune(x *session) bool {
 		if d, ok := t.mic.out.(interface{ Digital(bool) }); ok {
 			d.Digital(true)
 		}
-		go n.tone(t.mic.out, .5*t.mic.gain)
+		go n.tone(heardMic{t.mic.out, t}, .5*t.mic.gain)
 	}
 	time.AfterFunc(tuneLimit, func() {
 		s.mu.Lock()
@@ -118,7 +118,7 @@ func (n *tuning) hush() {
 	n.over = true
 	n.once.Do(func() { close(n.quit) })
 	if n.cw {
-		n.t.rig.Key(false)
+		n.t.key(false)
 	}
 }
 

@@ -195,6 +195,7 @@ func define(fs *flag.FlagSet) *program {
 	sunTrim := fs.Float64("sunsdr-trim", 0, "Pegelkorrektur des SunSDR in dB")
 	sunRef := fs.Bool("sunsdr-extref", false, "externe 10-MHz-Referenz benutzen (muss angeschlossen sein)")
 
+	along := fs.Bool("listen-along", true, "Mithörer über Web-888 und OpenWebRX hören auch, was die eigene Station sendet")
 	swrLimit := fs.Float64("swr-limit", 3, "SWR, über dem eine Sendung endet und das Senden gesperrt wird, bis es im Fenster freigegeben ist (0 = aus); für Geräte, die es messen: FTDX10, SunSDR")
 	sounds := fs.Bool("list-audio", false, "Wiedergabe- und Aufnahmegeräte anzeigen und beenden")
 	workers := fs.Int("workers", 0, "Rechen-Threads für die FFT (0 = automatisch)")
@@ -329,10 +330,11 @@ func define(fs *flag.FlagSet) *program {
 		sn := h.Sum32()
 		cfg := flex.Config{
 			Name: clean(*name), Callsign: clean(*call), Model: "FLEX-6700R", IP: *ip, Port: *port,
-			Serial:    fmt.Sprintf("0888-%04d-6700-%04d", sn>>16%10000, sn&0xFFFF%10000),
-			Announce:  strings.Split(*announce, ","),
-			MaxSlices: min(max(*nsl, 1), 8),
-			SWRLimit:  *swrLimit,
+			Serial:      fmt.Sprintf("0888-%04d-6700-%04d", sn>>16%10000, sn&0xFFFF%10000),
+			Announce:    strings.Split(*announce, ","),
+			MaxSlices:   min(max(*nsl, 1), 8),
+			ListenAlong: *along,
+			SWRLimit:    *swrLimit,
 		}
 		if *txOn || *sunTX || icomTX {
 			cfg.Model = "FLEX-6700"

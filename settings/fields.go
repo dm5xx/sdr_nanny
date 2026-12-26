@@ -146,6 +146,7 @@ func Groups() []Group {
 		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port der Statusseite. Darüber benutzt AetherSDR an einem echten FlexRadio auch den RX888; SDRplay, Airspy HF+, Discovery und SunSDR liegen 1 bis 4 darunter, die Icom mit Wasserfall 5 bis 9."},
 		{Key: "update", Label: "Neue Fassungen von SDR-Nanny", Kind: Choice, Options: opts("auto|laden und einspielen", "melden|nur melden", "aus|nicht suchen"),
 			Help: "Eingespielt wird nur, wenn AetherSDR nicht verbunden ist, oder beim Beenden. Deine Einstellungen bleiben."},
+		{Key: "listen-along", Label: "Mithörer hören das Senden", Kind: Switch, Help: "Wer über Web-888 oder OpenWebRX auf deiner Sendefrequenz mithört, hört auch deine Sprache, Digimodes und CW, soweit sie aus AetherSDR kommen. Ein Mikrofon oder eine Taste direkt am Funkgerät kennt SDR-Nanny nicht."},
 		{Key: "swr-limit", Label: "SWR-Grenze beim Senden", Help: "1.5 bis 10, 0: aus. Ist das SWR länger als etwa eine halbe Sekunde höher, endet die Sendung, und das Senden bleibt gesperrt, bis du es in der Übersicht wieder freigibst. Für FTDX10 und SunSDR; der Antennentuner darf weiter abstimmen."},
 		{Key: "workers", Label: "Rechen-Threads", Help: "0: automatisch."},
 	}})

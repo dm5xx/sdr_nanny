@@ -343,6 +343,9 @@ func (l *listener) feed(x []complex64, n int, rate, center float64, tx bool) {
 		l.rate = rate
 		l.rx = dsp.NewIQReceiver(rate, new(atomic.Uint64), l.audio) // no calibration: dB below full scale
 		l.rx.Pause = &l.b.tx
+		if l.b.Relay != nil {
+			l.rx.Own = l.b.Relay.s.air.listen(&airTap{})
+		}
 		l.p.RF = center + l.off
 		l.apply()
 	} else if rf := center + l.off; rf != l.p.RF {

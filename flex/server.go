@@ -35,6 +35,7 @@ type Config struct {
 	Port                          int
 	Announce                      []string // extra hosts that get discovery by unicast
 	MaxSlices                     int
+	ListenAlong                   bool    // Web-888 and OpenWebRX clients hear what the station transmits
 	SWRLimit                      float64 // more ends a transmission and locks the transmitter, 0 = off
 }
 
@@ -80,6 +81,7 @@ type Server struct {
 	tail     int  // counts key changes
 	ending   int  // the tail value whose release is under way
 	txOn     atomic.Bool
+	air      airing
 	hideTx   bool // no own signal in the waterfall; a setting of the radio, as in a Flex
 
 	audioMu   sync.Mutex // slice audio FIFOs and stream tables
@@ -92,6 +94,7 @@ type Server struct {
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, slack: 3, stop: make(chan struct{}),
 		sessions: map[*session]bool{}, listeners: map[*session]bool{}, slices: map[int]*slice{}, pans: map[int]*pan{}, nextH: 0x4A880000}
+	s.air.off = !cfg.ListenAlong
 	s.cw = newKeyer(s)
 	return s
 }

@@ -267,10 +267,21 @@ func (t *TRX) Keyed(on bool) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !on {
+		s.air.stop(t)
+	}
 	if !on && s.txT != nil && s.txT != t {
 		return // another one is transmitting
 	}
 	s.txOn.Store(on)
+	if l := s.txSlice(); on && l != nil && l.trx == t {
+		for _, o := range s.trxs {
+			if o != t && s.txT == t { // keyed by hand, and not yet reported back
+				s.air.stop(o)
+			}
+		}
+		s.air.start(t, l.p.Freq, l.p.Mode, l.p.Mark)
+	}
 	if !on {
 		// A press that crossed this report would transmit with nobody in charge.
 		t.rig.PTT(false)
@@ -283,7 +294,7 @@ func (t *TRX) Keyed(on bool) {
 		s.cw.flush()
 		s.rejoin(t)
 	} else if n := s.tuned; n != nil && n.t == t && n.cw && !n.over {
-		t.rig.Key(true)
+		t.key(true)
 	}
 	s.interlocks()
 }
@@ -380,6 +391,7 @@ func (s *Server) tickTRX() {
 	for _, t := range s.trxs {
 		if up := t.rig.Online(); !up && t.up {
 			t.up = false
+			s.air.stop(t)
 			if s.txT == t {
 				s.txOn.Store(false)
 				s.txBy, s.txT = nil, nil

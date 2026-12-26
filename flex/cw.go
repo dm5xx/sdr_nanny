@@ -54,15 +54,44 @@ type keyer struct {
 	gen   int // bumped by flush: whatever is being sent stops
 	wake  chan struct{}
 
-	// time base of the netcw stream
+	cwClock
+
+	manual atomic.Bool // the operator keyed; it is not for us to unkey
+}
+
+// cwClock is the time base of a netcw stream.
+type cwClock struct {
 	base   time.Time
-	t0     uint16
 	last   uint16
 	acc    int64
 	lastAt time.Time
 	index  int64
+}
 
-	manual atomic.Bool // the operator keyed; it is not for us to unkey
+// at is when an edge with these time stamps is due; false for one that has come before. idle: no other edge is waiting.
+func (k *cwClock) at(now time.Time, m map[string]string, idle bool) (time.Time, bool) {
+	at := now
+	if ts, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(m["time"]), "0x"), 16, 16); err == nil {
+		if i, err := strconv.ParseInt(m["index"], 10, 64); err == nil {
+			if i <= k.index && k.index-i < 1000 {
+				return at, false
+			}
+			k.index = i
+		}
+		t := uint16(ts)
+		if k.lastAt.IsZero() || now.Sub(k.lastAt) > 2500*time.Millisecond && idle {
+			k.base, k.last, k.acc = now.Add(cwLead), t, 0
+		}
+		k.acc += int64(int16(t - k.last))
+		k.last = t
+		at = k.base.Add(time.Duration(k.acc) * time.Millisecond)
+		if d := at.Sub(now); d > time.Second || d < -time.Second { // the clocks have parted
+			k.base = k.base.Add(cwLead - d)
+			at = now.Add(cwLead)
+		}
+	}
+	k.lastAt = now
+	return at, true
 }
 
 func newKeyer(s *Server) *keyer {
@@ -117,27 +146,10 @@ func (k *keyer) edge(x *session, down bool, m map[string]string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.x = x
-	at := now
-	if ts, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(m["time"]), "0x"), 16, 16); err == nil {
-		if i, err := strconv.ParseInt(m["index"], 10, 64); err == nil {
-			if i <= k.index && k.index-i < 1000 {
-				return
-			}
-			k.index = i
-		}
-		t := uint16(ts)
-		if k.lastAt.IsZero() || now.Sub(k.lastAt) > 2500*time.Millisecond && len(k.edges) == 0 {
-			k.base, k.last, k.acc = now.Add(cwLead), t, 0
-		}
-		k.acc += int64(int16(t - k.last))
-		k.last = t
-		at = k.base.Add(time.Duration(k.acc) * time.Millisecond)
-		if d := at.Sub(now); d > time.Second || d < -time.Second { // the clocks have parted
-			k.base = k.base.Add(cwLead - d)
-			at = now.Add(cwLead)
-		}
+	at, ok := k.at(now, m, len(k.edges) == 0)
+	if !ok {
+		return
 	}
-	k.lastAt = now
 	if n := len(k.edges); n > 0 && at.Before(k.edges[n-1].at) {
 		at = k.edges[n-1].at
 	}
@@ -152,7 +164,7 @@ func (k *keyer) run() {
 	var idle time.Time
 	up := func() {
 		if t != nil {
-			t.rig.Key(false)
+			t.key(false)
 		}
 	}
 	defer up()
@@ -216,7 +228,7 @@ func (k *keyer) run() {
 			more := len(k.edges) > 0
 			k.mu.Unlock()
 			if t != nil {
-				t.rig.Key(down)
+				t.key(down)
 			}
 			idle = time.Now()
 			if down && !more { // wait for the matching "up"
@@ -254,10 +266,10 @@ func (k *keyer) run() {
 					if !ok {
 						break
 					}
-					t.rig.Key(true)
+					t.key(true)
 					at = at.Add(n * dit)
 					ok = k.wait(at, gen)
-					t.rig.Key(false)
+					t.key(false)
 					at = at.Add(dit)
 					ok = ok && k.wait(at, gen)
 				}

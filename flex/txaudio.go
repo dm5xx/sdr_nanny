@@ -43,10 +43,56 @@ type txAudio struct {
 	level     vu      // for the client's meter
 
 	// only the UDP reader touches these
-	dec    *opus.Decoder
+	txDecoder
 	decFor *session
-	up     upsampler
 	bad    int
+}
+
+// txDecoder makes 48 kHz mono of a client's transmit audio.
+type txDecoder struct {
+	dec *opus.Decoder
+	up  upsampler
+}
+
+// pcm returns nil for a packet of another kind.
+func (a *txDecoder) pcm(pcc uint16, p []byte) (pcm []float32, err error) {
+	switch pcc {
+	case pccOpus:
+		if a.dec == nil {
+			a.dec, _ = opus.NewDecoder(2)
+		}
+		o, err := a.dec.Decode(p)
+		if err != nil {
+			a.dec = nil
+			return nil, err
+		}
+		pcm = o[0]
+		for i, v := range o[1] {
+			pcm[i] = .5 * (pcm[i] + v)
+		}
+	case pccAudio:
+		m := make([]float32, len(p)/8)
+		for i := range m {
+			m[i] = .5 * (math.Float32frombits(binary.BigEndian.Uint32(p[8*i:])) + math.Float32frombits(binary.BigEndian.Uint32(p[8*i+4:])))
+		}
+		pcm = a.up.run(m)
+	case pccDaxInt:
+		m := make([]float32, len(p)/2)
+		for i := range m {
+			m[i] = float32(int16(binary.BigEndian.Uint16(p[2*i:]))) / 32768
+		}
+		pcm = a.up.run(m)
+	}
+	return pcm, nil
+}
+
+// sane takes out what must never go on the air.
+func sane(x []float32) {
+	for i, v := range x {
+		if v != v || v > 8 || v < -8 {
+			x[i] = 0
+		}
+	}
 }
 
 func (s *Server) readTX(c *net.UDPConn) {
@@ -107,46 +153,24 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 	}
 	a := t.mic
 	p := b[vitaHeader:]
-	var pcm []float32
-	switch pcc {
-	case pccOpus:
-		if a.dec == nil || a.decFor != x {
-			a.dec, _ = opus.NewDecoder(2)
-			a.decFor = x
+	if a.decFor != x {
+		a.dec, a.decFor = nil, x
+	}
+	pcm, err := a.pcm(pcc, p)
+	if err != nil {
+		if a.bad++; a.bad == 1 {
+			log.Printf("[audio] Mikrofon-Paket nicht lesbar: %v", err)
 		}
-		o, err := a.dec.Decode(p)
-		if err != nil {
-			if a.bad++; a.bad == 1 {
-				log.Printf("[audio] Mikrofon-Paket nicht lesbar: %v", err)
-			}
-			a.dec = nil
-			return
-		}
-		pcm = o[0]
-		for i, v := range o[1] {
-			pcm[i] = .5 * (pcm[i] + v)
-		}
-	case pccAudio:
-		m := make([]float32, len(p)/8)
-		for i := range m {
-			m[i] = .5 * (math.Float32frombits(binary.BigEndian.Uint32(p[8*i:])) + math.Float32frombits(binary.BigEndian.Uint32(p[8*i+4:])))
-		}
-		pcm = a.up.run(m)
-	case pccDaxInt:
-		m := make([]float32, len(p)/2)
-		for i := range m {
-			m[i] = float32(int16(binary.BigEndian.Uint16(p[2*i:]))) / 32768
-		}
-		pcm = a.up.run(m)
-	default:
 		return
 	}
+	if pcm == nil {
+		return
+	}
+	sane(pcm)
+	s.air.audio(t, pcm)
 	var peak, raw float32
 	y := make([]float32, len(pcm))
 	for i, v := range pcm {
-		if v != v || v > 8 || v < -8 { // never send garbage on the air
-			v = 0
-		}
 		raw = max(raw, v, -v)
 		y[i] = v * gain
 		peak = max(peak, y[i], -y[i])

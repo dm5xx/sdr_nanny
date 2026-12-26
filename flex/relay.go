@@ -443,8 +443,9 @@ type relaySession struct {
 	keyed  bool
 	asked  bool // the client has ever keyed
 	// the end
-	gate   sync.Mutex  // for writing to the radio
-	air    sync.Mutex  // the same for datagrams, never held for long
+	gate   sync.Mutex // for writing to the radio
+	air    sync.Mutex // the same for datagrams, never held for long
+	on     relayAir
 	ending atomic.Bool // the client's words no longer count
 	heard  atomic.Bool // the radio has answered our own last command
 	lost   atomic.Bool // the radio has closed the connection
@@ -508,6 +509,7 @@ func (r *Relay) serve(c *net.TCPConn) {
 	go x.guard(done)
 	wg.Wait()
 	close(done)
+	r.s.air.stop(x)
 	r.mu.Lock()
 	delete(r.sessions, x)
 	r.mu.Unlock()
@@ -649,10 +651,20 @@ var (
 	fileCmd    = regexp.MustCompile(`^CD?(\d+)\|\s*((?:file|dvk)\s+(?:upload|download)\b.*?)\s*$`)
 	fileReply  = regexp.MustCompile(`^(R(\d+)\|0*\|)([^|\r\n]*)(.*)$`)
 	keying     = regexp.MustCompile(`^CD?\d+\|\s*(?:xmit 1|transmit tune (?:1|on)|atu start|dvk playback_start|cwx (?:macro )?send|cw (?:key|ptt)\b.* 1\b)`)
+	byHand     = regexp.MustCompile(`^CD?\d+\|\s*(xmit|transmit tune)\s+(0|1|on|off)\b`)
 	somePort   = regexp.MustCompile(`\d{4,5}`)
 )
 
 func (x *relaySession) fromClient(l []byte) []byte {
+	if _, b, ok := bytes.Cut(l, []byte("|cw")); ok {
+		x.airCommand("cw" + strings.TrimRight(string(b), "\r\n"))
+	} else if bytes.Contains(l, []byte("|stream create")) && bytes.Contains(l, []byte("netcw")) { // counts from 1 again
+		x.on.mu.Lock()
+		x.on.clock = cwClock{}
+		x.on.mu.Unlock()
+	} else if m := byHand.FindSubmatch(l); m != nil {
+		x.airHand(string(m[1]), string(m[2]))
+	}
 	if m := udpPortCmd.FindSubmatch(l); m != nil {
 		p, err := strconv.Atoi(string(m[2]))
 		if err != nil || p < 1 || p > 65535 {
@@ -702,6 +714,9 @@ func (x *relaySession) fromRadio(l []byte) []byte {
 				}
 			}
 			x.mu.Unlock()
+		}
+		if _, b, ok := bytes.Cut(l, []byte("|")); ok {
+			x.airStatus(string(b))
 		}
 	case 'R':
 		if bytes.HasPrefix(l, fmt.Appendf(nil, "R%d|", relayUnkey+len(unkey)-1)) {
@@ -871,9 +886,10 @@ func (r *Relay) datagram(port int, from *net.UDPAddr, b []byte) bool {
 		return false
 	}
 	x.air.Lock()
-	defer x.air.Unlock()
 	if !x.ending.Load() {
 		x.udp.WriteToUDP(b, &net.UDPAddr{IP: x.host, Port: port})
 	}
+	x.air.Unlock()
+	x.airPacket(b)
 	return true
 }

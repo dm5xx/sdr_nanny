@@ -353,6 +353,7 @@ func (r *Source) kiwiSound(c *wsConn, who string) {
 		first := g.rx == nil
 		if first {
 			g.rx = dsp.NewReceiver(r.FS, &r.cal, audio)
+			g.rx.Own = r.s.air.listen(&airTap{})
 			r.guests[g] = true
 		}
 		g.p = p

@@ -32,6 +32,7 @@ type iqRadio struct {
 	next    int
 	refuse  string          // commands with this fail
 	mute    bool            // no packets
+	hold    bool            // they come later, all at once
 	skip    int             // packets to lose
 	slow    bool            // cannot do 192 kHz
 	big     bool            // big endian
@@ -180,7 +181,7 @@ func (f *iqRadio) play() {
 		f.mu.Lock()
 		for id, s := range f.streams {
 			s.n += int(d*float64(s.rate)) - int(made*float64(s.rate))
-			for ; s.n >= 512; s.n -= 512 {
+			for ; s.n >= 512 && !f.hold; s.n -= 512 {
 				s.seq++
 				if f.mute || f.skip > 0 {
 					f.skip = max(f.skip-1, 0)
@@ -250,7 +251,7 @@ type bridgeRig struct {
 
 func newBridge(t *testing.T) *bridgeRig {
 	x := &bridgeRig{f: newIQRadio(t)}
-	s := New(Config{Name: "T", IP: "127.0.0.1"})
+	s := New(Config{Name: "T", IP: "127.0.0.1", ListenAlong: true})
 	s.udp, _ = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	x.b = &Bridge{Name: "Flex <b>", Users: 2}
 	x.r = &Relay{Radio: x.f.ln.Addr().String(), Bridge: x.b}

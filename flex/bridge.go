@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -697,10 +698,39 @@ func (l *iqLink) receive() {
 	x := make([]complex64, 0, 4096)
 	spec := dsp.NewIQSpec(iqFFT)
 	next, id := byte(0), uint32(0)
+	rate, fed := 0, time.Now()
+	heard, ahead := fed, 0 // the last packet, and samples given in advance
+	hand := func(give func(u *listener, center float64)) []*listener {
+		b.mu.Lock()
+		if rate > 0 {
+			b.view.rate = float64(rate)
+		}
+		center := b.view.center
+		users := make([]*listener, 0, len(b.users))
+		for u := range b.users {
+			users = append(users, u)
+		}
+		b.mu.Unlock()
+		for _, u := range users {
+			give(u, center)
+		}
+		return users
+	}
 	for {
+		l.udp.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
 		n, from, err := l.udp.ReadFromUDP(buf)
+		if d := time.Since(fed); d > 60*time.Millisecond { // should the radio send no samples while it transmits: the own signal needs a clock
+			if n := int(d * time.Duration(rate) / time.Second); b.tx.Load() && n > 0 && d < time.Second {
+				hand(func(u *listener, center float64) { u.feed(nil, n, float64(rate), center, true) })
+				ahead += n
+			}
+			fed = time.Now()
+		}
 		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			continue
 		}
 		if err != nil { // e.g. an ICMP message on Windows
 			time.Sleep(time.Millisecond)
@@ -724,21 +754,24 @@ func (l *iqLink) receive() {
 		}
 		next = (p.seq + 1) & 15
 		x = p.samples(x[:0], l.big.Load())
-		b.mu.Lock()
-		b.view.rate = float64(p.rate)
-		center := b.view.center
-		users := make([]*listener, 0, len(b.users))
-		for u := range b.users {
-			users = append(users, u)
-		}
-		b.mu.Unlock()
 		tx := b.tx.Load()
-		for _, u := range users {
-			for range lost { // silence keeps the time
+		if !tx || p.rate != rate || now.Sub(heard) > 300*time.Millisecond { // nothing was late, there was nothing
+			ahead = 0
+		}
+		rate, fed, heard = p.rate, now, now
+		blocks := lost + 1
+		for blocks > 0 && ahead >= len(x) && len(x) > 0 {
+			blocks--
+			ahead -= len(x)
+		}
+		users := hand(func(u *listener, center float64) {
+			for range blocks - 1 { // silence keeps the time
 				u.feed(nil, len(x), float64(p.rate), center, tx)
 			}
-			u.feed(x, len(x), float64(p.rate), center, tx)
-		}
+			if blocks > 0 {
+				u.feed(x, len(x), float64(p.rate), center, tx)
+			}
+		})
 		spec.Write(x, p.rate/24, func(row []float32) {
 			m := packSpectrum(row)
 			for _, u := range users {

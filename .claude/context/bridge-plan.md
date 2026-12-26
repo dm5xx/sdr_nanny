@@ -15,7 +15,7 @@ The bridge shows the panadapter of the AetherSDR connected through the relay: li
 - Channels: pan and channel are bound 1:1 (measured by AetherSDR's authors at a FLEX-6700), whoever binds takes it from the other. So a channel in use is left alone;
   if AetherSDR gave the pan a channel, we listen on that one and change neither binding nor rate (`borrowed`). `calm` avoids a quarrel over the binding.
 - `iqLink.receive` is the only DSP goroutine: `dsp.NewIQReceiver` per listener, one `dsp.IQSpec` for all. A client that does not read loses audio before the codec, so ADPCM stays intact.
-- While the radio transmits (`interlock`), listeners get silence. A change of pan is no error for the listeners for 2 s (`iqPatience`).
+- While the radio transmits (`interlock`), listeners get silence, or the own transmission (`flex/onair.go`); if no samples come meanwhile, `receive` keeps the clock itself. A change of pan is no error for the listeners for 2 s (`iqPatience`).
 - Listeners keep their offset when the centre moves, as at any OpenWebRX. OpenWebRX's own client starts audio only if `features` is not empty.
 - Levels are dB below full scale (payload / 32768), not dBm.
 
