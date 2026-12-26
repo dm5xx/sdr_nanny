@@ -190,3 +190,18 @@ func TestScopeRefused(t *testing.T) {
 	b.end()
 	b.radio("Spektrum am Gerät wieder aus", func(f *fakeIcom) bool { return !f.scopeOn })
 }
+
+// Every model has a line of its own length, in as many parts as its manual says.
+func TestScopeOfEveryModel(t *testing.T) {
+	parts := map[string]int{"IC7300": 11, "IC7110": 11, "IC7610": 15, "IC7760": 15, "IC7851": 15}
+	for _, m := range IcomModels {
+		s, pts := (&Icom{Model: m}).Receive(), make([]byte, m.scope)
+		l := scopeLine(true, 7100000, 50000, pts)
+		for _, d := range l {
+			s.frame(d)
+		}
+		if n := parts[m.Name]; n != 0 && (len(l) != n || len(s.line) != m.scope) || n == 0 && m.scope != 0 {
+			t.Errorf("%s: %d parts, %d points", m.Name, len(l), len(s.line))
+		}
+	}
+}

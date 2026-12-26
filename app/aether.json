@@ -1,0 +1,685 @@
+{
+"Version": "26.12.4",
+"Width": 1075,
+"Height": 600,
+"Controls": {
+"bar/Add Panadapter": [
+778,
+471,
+31,
+35
+],
+"bar/Band stack panel": [
+758,
+471,
+8,
+35
+],
+"bar/CW keyer": [
+868,
+471,
+52,
+35
+],
+"bar/Digital Voice Keyer": [
+972,
+471,
+44,
+35
+],
+"bar/Full duplex": [
+1021,
+471,
+41,
+35
+],
+"bar/Speech-to-text (Copy Assist)": [
+925,
+471,
+42,
+35
+],
+"bar/Tracking notch filters": [
+821,
+471,
+42,
+35
+],
+"eq/EQ 125": [
+178,
+395,
+19,
+125
+],
+"eq/EQ 1k": [
+271,
+395,
+19,
+125
+],
+"eq/EQ 250": [
+209,
+395,
+19,
+125
+],
+"eq/EQ 2k": [
+302,
+395,
+19,
+125
+],
+"eq/EQ 4k": [
+334,
+395,
+19,
+125
+],
+"eq/EQ 500": [
+240,
+395,
+19,
+125
+],
+"eq/EQ 63": [
+146,
+395,
+19,
+125
+],
+"eq/EQ 8k": [
+365,
+395,
+19,
+125
+],
+"eq/Equalizer enable": [
+115,
+341,
+45,
+28
+],
+"eq/RX equalizer": [
+320,
+341,
+45,
+28
+],
+"eq/Reset equalizer bands": [
+165,
+341,
+28,
+28
+],
+"eq/TX equalizer": [
+370,
+341,
+45,
+28
+],
+"menu/Add receive slice": [
+12,
+62,
+85,
+28
+],
+"menu/Add tracking notch filter": [
+12,
+92,
+85,
+28
+],
+"menu/Antenna panel": [
+12,
+152,
+85,
+28
+],
+"menu/Band panel": [
+12,
+122,
+85,
+28
+],
+"menu/DAX panel": [
+12,
+242,
+85,
+28
+],
+"menu/Display panel": [
+12,
+182,
+85,
+28
+],
+"menu/Memory panel": [
+12,
+212,
+85,
+28
+],
+"pcw/ALC gauge (Phone)": [
+440,
+371,
+300,
+30
+],
+"pcw/Accessory mic input": [
+680,
+438,
+60,
+28
+],
+"pcw/Compression gauge": [
+440,
+338,
+300,
+30
+],
+"pcw/DAX digital audio": [
+680,
+470,
+60,
+28
+],
+"pcw/Microphone gain": [
+514,
+442,
+129,
+19
+],
+"pcw/Microphone profile": [
+440,
+408,
+300,
+28
+],
+"pcw/Microphone source": [
+440,
+438,
+69,
+28
+],
+"pcw/Monitor volume": [
+505,
+535,
+202,
+19
+],
+"pcw/Processor level": [
+505,
+481,
+170,
+18
+],
+"pcw/Speech processor": [
+440,
+470,
+60,
+28
+],
+"pcw/TX monitor": [
+440,
+530,
+60,
+28
+],
+"phone/AM carrier level": [
+842,
+240,
+175,
+19
+],
+"phone/DEXP threshold": [
+842,
+346,
+175,
+19
+],
+"phone/Downward expander": [
+760,
+342,
+65,
+28
+],
+"phone/TX high cut decrease": [
+938,
+394,
+28,
+22
+],
+"phone/TX high cut increase": [
+1028,
+394,
+28,
+22
+],
+"phone/TX low cut decrease": [
+785,
+394,
+28,
+22
+],
+"phone/TX low cut increase": [
+875,
+394,
+28,
+22
+],
+"phone/VOX delay": [
+842,
+310,
+175,
+19
+],
+"phone/VOX level": [
+842,
+276,
+175,
+19
+],
+"phone/VOX voice-operated transmit": [
+760,
+272,
+65,
+28
+],
+"rx/1.8K": [
+440,
+158,
+39,
+25
+],
+"rx/2.1K": [
+481,
+158,
+38,
+25
+],
+"rx/2.4K": [
+521,
+158,
+39,
+25
+],
+"rx/2.7K": [
+440,
+185,
+39,
+25
+],
+"rx/2.9K": [
+481,
+185,
+38,
+25
+],
+"rx/3.3K": [
+521,
+185,
+39,
+25
+],
+"rx/A": [
+440,
+32,
+28,
+25
+],
+"rx/AF gain": [
+592,
+134,
+148,
+19
+],
+"rx/AGC mode": [
+565,
+206,
+65,
+30
+],
+"rx/AGC threshold": [
+632,
+211,
+80,
+19
+],
+"rx/Audio pan": [
+579,
+158,
+146,
+19
+],
+"rx/Auto AGC-T": [
+715,
+209,
+25,
+25
+],
+"rx/B": [
+470,
+32,
+28,
+25
+],
+"rx/C": [
+500,
+32,
+28,
+25
+],
+"rx/D": [
+530,
+32,
+28,
+25
+],
+"rx/E": [
+560,
+32,
+28,
+25
+],
+"rx/F": [
+590,
+32,
+28,
+25
+],
+"rx/G": [
+620,
+32,
+28,
+25
+],
+"rx/H": [
+650,
+32,
+28,
+25
+],
+"rx/Operating mode": [
+470,
+96,
+71,
+25
+],
+"rx/RIT decrease": [
+620,
+239,
+28,
+25
+],
+"rx/RIT increase": [
+712,
+239,
+28,
+25
+],
+"rx/RIT toggle": [
+565,
+239,
+29,
+25
+],
+"rx/RIT zero": [
+596,
+240,
+21,
+21
+],
+"rx/RX antenna": [
+498,
+60,
+51,
+25
+],
+"rx/Slice audio mute": [
+565,
+132,
+22,
+22
+],
+"rx/Squelch mode": [
+565,
+179,
+65,
+25
+],
+"rx/Squelch threshold": [
+635,
+181,
+105,
+19
+],
+"rx/Step size down": [
+482,
+132,
+22,
+22
+],
+"rx/Step size up": [
+536,
+132,
+24,
+22
+],
+"rx/TX antenna": [
+552,
+60,
+48,
+25
+],
+"rx/TX slice selector": [
+440,
+96,
+25,
+25
+],
+"rx/VFO lock": [
+469,
+60,
+25,
+25
+],
+"rx/XIT decrease": [
+620,
+266,
+28,
+25
+],
+"rx/XIT increase": [
+712,
+266,
+28,
+25
+],
+"rx/XIT toggle": [
+565,
+266,
+29,
+25
+],
+"rx/XIT zero": [
+596,
+268,
+21,
+21
+],
+"tx/ATU memories": [
+984,
+172,
+71,
+28
+],
+"tx/ATU tune": [
+909,
+172,
+72,
+28
+],
+"tx/Forward power gauge": [
+760,
+32,
+295,
+30
+],
+"tx/MOX transmit": [
+835,
+172,
+71,
+28
+],
+"tx/RF power": [
+842,
+98,
+170,
+19
+],
+"tx/SWR gauge": [
+760,
+65,
+295,
+30
+],
+"tx/TX profile": [
+760,
+140,
+145,
+30
+],
+"tx/Tune": [
+760,
+172,
+72,
+28
+],
+"tx/Tune power": [
+842,
+119,
+170,
+19
+],
+"vfo/Advanced DSP": [
+120,
+269,
+295,
+28
+],
+"vfo/AetherRX": [
+241,
+201,
+85,
+32
+],
+"vfo/AetherTX": [
+330,
+201,
+85,
+32
+],
+"vfo/Audio settings": [
+118,
+130,
+54,
+30
+],
+"vfo/Auto notch filter": [
+241,
+165,
+85,
+32
+],
+"vfo/DAX settings": [
+364,
+130,
+54,
+30
+],
+"vfo/DSP parameter reset target": [
+216,
+238,
+139,
+28
+],
+"vfo/DSP settings": [
+179,
+130,
+54,
+30
+],
+"vfo/FFT notch filter": [
+180,
+201,
+58,
+32
+],
+"vfo/LMS notch filter": [
+120,
+201,
+56,
+32
+],
+"vfo/Leaky LMS noise reduction": [
+330,
+165,
+85,
+32
+],
+"vfo/Mode settings": [
+240,
+130,
+55,
+30
+],
+"vfo/Noise blanker": [
+180,
+165,
+58,
+32
+],
+"vfo/Noise reduction": [
+120,
+165,
+56,
+32
+],
+"vfo/RX antenna": [
+118,
+35,
+69,
+20
+],
+"vfo/Reset DSP parameters": [
+359,
+238,
+56,
+28
+],
+"vfo/Split mode": [
+306,
+32,
+46,
+25
+],
+"vfo/TX antenna": [
+189,
+35,
+64,
+20
+],
+"vfo/TX slice selector": [
+355,
+32,
+35,
+25
+],
+"vfo/X/RIT settings": [
+302,
+130,
+54,
+30
+]
+}
+}

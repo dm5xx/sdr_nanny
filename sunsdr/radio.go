@@ -63,6 +63,7 @@ type Radio struct {
 	rec   *recorder               // nil unless asked for
 	meter atomic.Pointer[reading] // the latest report of this transmission, nil before the first
 	most  atomic.Pointer[reading] // the highest power and the highest SWR of this transmission
+	last  net.IP                  // only Run: where the radio was
 	hot   atomic.Bool             // told to transmit and the end not confirmed yet; outlives a session
 	seen  atomic.Bool             // this session has got samples: the right radio, and the data port works
 	lastK atomic.Int64            // when the last sample packet arrived, unix ms
@@ -320,8 +321,14 @@ const Delay = 200 * time.Millisecond // with the way to a radio behind a VPN
 
 // Run delivers real samples at Out until stop closes, and leaves the radio unkeyed.
 func (r *Radio) Run(sink func([]int16), onState func(bool), stop <-chan struct{}) {
+	var err error
+	defer func() {
+		if err != nil && r.hot.Load() { // the link broke while transmitting; without an error the session has tried it already
+			r.lastWord()
+		}
+	}()
 	for {
-		err := r.session(sink, onState, stop)
+		err = r.session(sink, onState, stop)
 		r.mu.Lock()
 		was := r.tx.Swap(false)
 		pressed := r.pressed
@@ -346,6 +353,16 @@ func (r *Radio) Run(sink func([]int16), onState func(bool), stop <-chan struct{}
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// lastWord tells the radio where it was last seen to receive, before the program ends.
+func (r *Radio) lastWord() {
+	c, err := listen(r.Local, r.Ctrl)
+	if err != nil || r.last == nil {
+		return
+	}
+	defer c.Close()
+	r.settle(&link{ctrl: c, to: &net.UDPAddr{IP: r.last, Port: r.Ctrl}})
 }
 
 // find searches for the radio and wakes it. A given address is returned even if
@@ -461,6 +478,7 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 	if err != nil {
 		return err
 	}
+	r.last = ip
 	l := &link{to: &net.UDPAddr{IP: ip, Port: r.Ctrl}, dto: &net.UDPAddr{IP: ip, Port: r.Stream}, ppm: r.PPM}
 	if l.ctrl, err = listen(r.Local, r.Ctrl); err != nil {
 		return fmt.Errorf("Port %d ist belegt – ExpertSDR oder ein anderes SunSDR-Programm schließen (%v)", r.Ctrl, err)
@@ -493,12 +511,15 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 		log.Print("[sunsdr] Verbindung beim Senden abgerissen – schalte das Gerät auf Empfang")
 		r.settle(l)
 	} else {
-		l.do(u32(opMOX, 0))
+		r.hot.Store(r.TX) // until it says otherwise
+		if !r.unkey(l) && r.TX {
+			log.Print("[sunsdr] SunSDR bestätigt den Empfang nicht – bitte am Gerät prüfen, ob es noch sendet!")
+		}
 	}
 	settled := time.Now()
 	// Whatever happens: receive, then off.
 	defer func() {
-		if r.tx.Load() {
+		if r.tx.Load() || r.hot.Load() {
 			r.unkey(l)
 		}
 		l.do(command(opOff, nil))
@@ -682,6 +703,9 @@ func (r *Radio) unkey(l *link) bool {
 	}
 	return n == 2
 }
+
+// Owed tells, once Run has ended, that the radio may still be transmitting for us.
+func (r *Radio) Owed() bool { return r.hot.Load() }
 
 // sum tells what went to the radio: its own reading shows whether it made any power.
 func (r *Radio) sum(d time.Duration) {

@@ -14,7 +14,8 @@ import (
 
 // IcomModel is what differs between the supported radios. The menu items are
 // the numbers of command 1A 05, from the command tables of the Icom manuals
-// (IC-7300 full manual p. 19-3 ff., IC-7851 p. 18-5 ff., IC-7800 p. 14-3 ff.);
+// (IC-7300 full manual p. 19-3 ff., IC-7851 p. 18-5 ff., IC-7800 p. 14-3 ff.,
+// CI-V reference guides of the IC-7610, IC-7760 and IC-7110, the last a preliminary one);
 // 0 = the radio has no such item.
 type IcomModel struct {
 	Name      string // also the name of the transmit antenna
@@ -34,6 +35,9 @@ type IcomModel struct {
 
 var IcomModels = []IcomModel{
 	{Name: "IC7300", Addr: 0x94, MaxHz: 74.8e6, usbSend: 78, usbKey: 79, modOff: 66, modData: 67, modUSB: 3, timeOut: 29, usbIF: 59, usbAF: 60, scope: 475, HasUSBKey: true},
+	{Name: "IC7110", Addr: 0xBA, MaxHz: 74.8e6, usbSend: 130, usbKey: 131, modOff: 127, modData: 128, modUSB: 1, timeOut: 43, usbIF: 111, usbAF: 112, scope: 475, HasUSBKey: true},
+	{Name: "IC7610", Addr: 0x98, MaxHz: 60e6, usbSend: 95, usbKey: 96, modOff: 91, modData: 92, modUSB: 3, timeOut: 31, usbIF: 80, usbAF: 82, scope: 689, HasUSBKey: true},
+	{Name: "IC7760", Addr: 0xB2, MaxHz: 60e6, usbSend: 133, usbKey: 134, modOff: 129, modData: 130, modUSB: 1, timeOut: 56, usbIF: 103, usbAF: 105, scope: 689, HasUSBKey: true},
 	{Name: "IC7851", Addr: 0x8E, MaxHz: 60e6, usbSend: 160, usbKey: 161, modOff: 63, modData: 64, modUSB: 8, timeOut: 111, usbIF: 50, usbAF: 52, scope: 689, HasUSBKey: true},
 	{Name: "IC7800", Addr: 0x6A, MaxHz: 60e6},
 }
@@ -147,7 +151,8 @@ type Icom struct {
 	line keyLine
 	down bool
 
-	owed bool // only Run: we keyed and the radio has not confirmed receive since
+	tuning bool // only Run: the antenna tuner was started and its end not seen yet
+	owed   bool // only Run: we keyed and the radio has not confirmed receive since
 }
 
 func (r *Icom) say(f string, a ...any) {
@@ -252,7 +257,7 @@ func (r *Icom) AntennaTuner(start bool) {
 	r.kick()
 }
 
-// CI-V commands of the controls, the same in all three models.
+// CI-V commands of the controls, the same in all models.
 var icomControls = map[string][]byte{flex.MicLevel: {0x14, 0x0B}, flex.Proc: {0x16, 0x44}, flex.ProcLevel: {0x14, 0x0E}, flex.Monitor: {0x16, 0x45}, flex.MonLevel: {0x14, 0x15}}
 
 func (r *Icom) tickControls(b *civBus) error {
@@ -498,9 +503,9 @@ func (r *Icom) Run(stop <-chan struct{}) {
 		}
 		select {
 		case <-stop:
-			if r.owed { // the last chance
+			if r.Owed() { // the last chance
 				if p, err := r.open(r.Port, r.Baud); err == nil {
-					r.unkey(r.bus(p))
+					r.quiet(r.bus(p))
 					p.Close()
 				}
 			}
@@ -508,6 +513,29 @@ func (r *Icom) Run(stop <-chan struct{}) {
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+// Owed tells, once Run has ended, that the radio may still be transmitting for us.
+func (r *Icom) Owed() bool { return r.owed || r.tuning }
+
+// quiet ends everything that transmits, the antenna tuner, too.
+func (r *Icom) quiet(b *civBus) error {
+	for end := time.Now().Add(time.Second); r.tuning; time.Sleep(50 * time.Millisecond) {
+		if err := b.set(0x1C, 0x01, 0x00); err != nil && !errors.Is(err, errRefused) {
+			return err
+		}
+		d, err := b.ask(0x1C, 0x01)
+		if err != nil && !errors.Is(err, errRefused) {
+			return err
+		}
+		if err != nil || len(d) == 1 && d[0] != 2 { // refused: it has no tuner
+			r.tuning = false
+		} else if time.Now().After(end) {
+			r.unkey(b)
+			return errors.New("der Tuner bestätigt das Ende nicht – sofort am Gerät nachsehen")
+		}
+	}
+	return r.unkey(b)
 }
 
 func (r *Icom) bus(p io.ReadWriter) *civBus {
@@ -610,7 +638,7 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 	// Only when it has confirmed that, the scope output is switched off.
 	var scope scopeRun
 	defer func() {
-		if e := r.unkey(b); e != nil {
+		if e := r.quiet(b); e != nil {
 			r.say("Empfang nicht bestätigt: %v", e)
 			return
 		}
@@ -625,9 +653,9 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 		scope.stop(b)
 	}()
 	r.say("verbunden an %s, CI-V-Adresse %02Xh", r.Port, r.Addr)
-	if r.owed {
+	if r.Owed() {
 		r.say("schalte nach dem Verbindungsabbruch auf Empfang")
-		if err = r.unkey(b); err != nil {
+		if err = r.quiet(b); err != nil {
 			return err
 		}
 	}
@@ -797,11 +825,13 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 				}
 				ok = ok && clear // split and the like, as for PTT
 				if ok && !refused {
+					r.tuning = true
 					if err = step(b.set(0x1C, 0x01, 0x02), "Tuner"); err != nil {
 						return err
 					}
 				}
 				if !ok || refused {
+					r.tuning = false
 					if r.Keyed != nil {
 						r.Keyed(false)
 					}
@@ -882,6 +912,9 @@ func (r *Icom) session(p civPort, stop <-chan struct{}) (err error) {
 					tuner = time.Time{}
 				}
 			}
+		}
+		if !now && tuner.IsZero() {
+			r.tuning = false
 		}
 		if edge && r.Keyed != nil {
 			r.Keyed(now)

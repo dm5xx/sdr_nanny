@@ -2,6 +2,7 @@ package rig
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ type fakeIcom struct {
 	level         int
 	menu          map[int]byte
 	refuseTX      bool // answers FA to PTT
+	keepsTuning   bool // whatever it is told
 	deafTX        bool // answers FB but does not transmit
 	noSplit, dead bool
 	xit, sub      byte
@@ -122,7 +124,10 @@ func (f *fakeIcom) Write(b []byte) (int, error) {
 		}
 	case c[0] == 0x1C && c[1] == 1:
 		if !get(2, f.at) {
-			if f.at = c[2]; f.at == 2 {
+			if f.at = c[2]; f.keepsTuning && f.at == 0 {
+				f.at = 2
+			}
+			if f.at == 2 {
 				f.tx = 1
 			}
 			ans(0xFB)
@@ -592,4 +597,31 @@ func TestIcomDeafShortPress(t *testing.T) {
 	})
 	b.r.PTT(false)
 	b.wait("Ende gemeldet", b.keyedOff)
+}
+
+// The program ends while the antenna tuner works, and the radio goes on.
+func TestIcomEndsTuning(t *testing.T) {
+	for _, deaf := range []bool{false, true} {
+		t.Run(fmt.Sprint(deaf), func(t *testing.T) {
+			b := startIcom(t, IcomModels[0], func(f *fakeIcom, r *Icom) { f.keepsTuning = deaf })
+			b.r.AntennaTuner(true)
+			b.radio("stimmt ab", func(f *fakeIcom) bool { return f.at == 2 })
+			b.end()
+			if b.r.Owed() != deaf {
+				t.Error("owed:", b.r.Owed())
+			}
+		})
+	}
+}
+
+// The link breaks while the tuner works, which pauses just when it is back.
+func TestIcomBackTuning(t *testing.T) {
+	b := startIcom(t, IcomModels[0], nil)
+	b.r.AntennaTuner(true)
+	b.radio("stimmt ab", func(f *fakeIcom) bool { return f.at == 2 })
+	b.f.with(func() { f := b.f; f.dead, f.tx = true, 0 })
+	b.wait("getrennt", func() bool { return !b.r.Online() })
+	b.f.with(func() { b.f.dead = false })
+	b.radio("Tuner angehalten", func(f *fakeIcom) bool { return f.at == 0 })
+	b.wait("wieder da", b.r.Online)
 }

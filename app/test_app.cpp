@@ -9,6 +9,7 @@
 #include <QStyleFactory>
 #include <QStandardPaths>
 #include <QTcpServer>
+#include <QScopeGuard>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
@@ -111,7 +112,7 @@ private slots:
         QCOMPARE(w.width(), w.minimumWidth());
         for (auto p : header->findChildren<QWidget *>())
             QVERIFY2(header->rect().contains(p->geometry()) && p->width() >= p->sizeHint().width(), qPrintable(p->accessibleName()));
-        const char *const shots[] = {"home", "devices", "map", "settings", "log"};
+        const char *const shots[] = {"home", "devices", "map", "aether", "settings", "log"};
         for (int i = MainWindow::Home; i <= MainWindow::Log; i++) {
             w.open(i);
             shot(w, shots[i]);
@@ -212,6 +213,68 @@ private slots:
         QVERIFY(levels[0]->isHidden() && more->isHidden() && pos("VOX") < 0);
     }
 
+    // Each device has its marks, from the engine's list, and the picture knows every control in it.
+    void marksWhatDoesNotWork() {
+        write("sunsdr = auto\n");
+        Engine engine(args());
+        QString error;
+        const auto d = engine.describe(&error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        AetherPage page;
+        page.resize(1120, 1000);
+        page.load(d);
+        auto box = page.findChild<Combo *>();
+        QVERIFY(box->currentText().startsWith("RX888")); // the simulated one is on
+        const auto at = [&](const QString &control) { return page.picture->where(control); };
+        const auto pick = [&](const QString &title) { box->setCurrentIndex(box->findText(title, Qt::MatchStartsWith)); };
+        const int icom = box->findText("Icom");
+        QVERIFY(icom > 0 && !(box->model()->flags(box->model()->index(icom, 0)) & Qt::ItemIsEnabled)); // a maker is a heading
+        QVERIFY(box->findText("IC7610") > icom && box->findText("IC7760") > icom && box->findText("IC7110") > icom);
+        QCOMPARE(at("vfo/Noise blanker"), int(AetherPicture::InAether));
+        QCOMPARE(at("menu/Add tracking notch filter"), int(AetherPicture::Nowhere));
+        QCOMPARE(at("tx/Tune"), int(AetherPicture::Elsewhere));
+        pick("KiwiSDR");
+        QCOMPARE(at("vfo/Noise blanker"), int(AetherPicture::Nowhere));
+        QCOMPARE(at("rx/RIT increase"), int(AetherPicture::InAether)); // a "*" in the list
+        pick("FTDX10");
+        QCOMPARE(at("tx/ATU tune"), int(AetherPicture::InAether));
+        QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::Nowhere));
+        QCOMPARE(at("vfo/Noise blanker"), int(AetherPicture::Elsewhere));
+        pick("SunSDR2");
+        QVERIFY(box->currentText().contains("eingeschaltet"));
+        QCOMPARE(at("tx/ATU tune"), int(AetherPicture::Nowhere));
+        QCOMPARE(at("tx/SWR gauge"), int(AetherPicture::InAether));
+        page.load(d);
+        QVERIFY(box->currentText().startsWith("SunSDR2")); // saving settings does not change the page
+        if (const auto to = qEnvironmentVariable("SDR_NANNY_SHOTS"); !to.isEmpty())
+            for (const auto &x : d["Aether"].toArray()) {
+                AetherPicture p;
+                p.resize(p.sizeHint());
+                p.show(x.toObject()["Map"].toArray());
+                QVERIFY(p.grab().save(to + "/AetherSDR-" + x.toObject()["Title"].toString().replace(' ', '-') + ".png"));
+            }
+    }
+
+    void tellsAboutANewAether() {
+        qputenv("SDR_NANNY_AETHER", "1.0");
+        write("");
+        MainWindow w(args());
+        w.show();
+        auto news = w.findChild<QFrame *>("news");
+        QVERIFY(news && news->isHidden());
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
+        qputenv("SDR_NANNY_AETHER", "99.1.0"); // updated while this runs: seen when it connects
+        QTcpSocket s;
+        s.connectToHost("127.0.0.1", port.toUShort());
+        QVERIFY(s.waitForConnected(5000));
+        QTRY_VERIFY_WITH_TIMEOUT(!news->isHidden(), 10000);
+        QVERIFY(news->findChild<QLabel *>()->text().contains("99.1.0"));
+        shot(w, "news");
+        s.disconnectFromHost();
+        end(w);
+        qunsetenv("SDR_NANNY_AETHER");
+    }
+
     void percentIsASlider() {
         write("sunsdr-power = 35\n");
         MainWindow w(args());
@@ -287,6 +350,9 @@ private slots:
             return false;
         };
         QVERIFY(w.findChild<Toggle *>("rx888")->isChecked());
+        for (auto b : w.findChildren<QPushButton *>("fold")) // at the start: open only with a device that is on
+            QCOMPARE(b->isChecked(), b->accessibleName() == "RX888");
+        QVERIFY(w.findChild<Toggle *>("rx888")->isVisible() && !w.findChild<Toggle *>("ftdx10-on")->isVisible());
         QVERIFY(tab("RX888") && !tab("FTDX10") && !tab("Airspy HF+ Discovery"));
         auto save = button(w, "Speichern und neu starten");
         QVERIFY(save->isVisible() && !save->isEnabled());
@@ -320,6 +386,23 @@ private slots:
         shot(w, "airspy");
 
         w.open(MainWindow::Devices);
+        const auto maker = [&](const QString &name) {
+            for (auto b : w.findChildren<QPushButton *>("fold"))
+                if (b->accessibleName() == name)
+                    return b;
+            return static_cast<QPushButton *>(nullptr);
+        };
+        QVERIFY(maker("Airspy")->isChecked() && w.findChild<Toggle *>("airspyhf")->isVisible()); // one of them is on
+        QVERIFY(maker("Airspy")->text().contains("eingeschaltet: Airspy HF+ Discovery"));
+        QVERIFY(!maker("Yaesu")->isChecked()); // was switched on and off again
+        maker("Airspy")->click();
+        QVERIFY(!w.findChild<Toggle *>("airspyhf")->isVisible() && maker("Airspy")->text().contains("Discovery")); // still tells
+        QVERIFY(!maker("Icom")->isChecked() && !w.findChild<Toggle *>("ic7610-on")->isVisible());
+        for (auto b : w.findChildren<QPushButton *>("fold"))
+            if (!b->isChecked())
+                b->click();
+        QVERIFY(w.findChild<Toggle *>("ic7760-on")->isVisible() && w.findChild<Toggle *>("ic7110-on")->isVisible());
+        shot(w, "makers");
         for (auto t : w.findChildren<Toggle *>())
             if (t->isVisible() && !t->isChecked())
                 t->click();
@@ -482,6 +565,7 @@ private slots:
     // This program plays an engine that fails while it ends.
     void tellsWhenTheEngineFailsToEnd() {
         const auto real = qgetenv("SDR_NANNY_ENGINE");
+        const auto back = qScopeGuard([&] { qputenv("SDR_NANNY_ENGINE", real); }); // also when a check fails
         qputenv("SDR_NANNY_ENGINE", QCoreApplication::applicationFilePath().toUtf8());
         {
             MainWindow w({});
@@ -493,7 +577,66 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), 5000);
             QVERIFY(told.contains("auf Empfang"));
         }
-        qputenv("SDR_NANNY_ENGINE", real);
+    }
+
+    // This program plays an engine with an update, which ends badly: nothing is replaced, and not tried again in circles.
+    void doesNotInstallAfterABadEnd() {
+        const auto real = qgetenv("SDR_NANNY_ENGINE");
+        const auto back = qScopeGuard([&] { qputenv("SDR_NANNY_ENGINE", real); }); // also when a check fails
+        qputenv("SDR_NANNY_ENGINE", QCoreApplication::applicationFilePath().toUtf8());
+        QTemporaryDir d;
+        const auto mark = d.filePath("installed");
+        qputenv("TEST_INSTALLED", mark.toUtf8());
+        {
+            MainWindow w({});
+            w.show();
+            auto news = w.findChild<QFrame *>("news");
+            auto button = news->findChild<QPushButton *>();
+            QTRY_VERIFY_WITH_TIMEOUT(!news->isHidden() && button->isVisible(), 25000); // the first look
+            int told = 0;
+            w.tell = [&](const QString &s) { told += s.contains("auf Empfang"); };
+            button->click();
+            QTRY_COMPARE_WITH_TIMEOUT(told, 1, 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 5000);
+            QVERIFY(news->findChild<QLabel *>()->text().contains("nicht einspielen"));
+            QVERIFY(!button->isVisible());
+            QTest::qWait(6000); // longer than between two looks whether nobody is connected
+            QCOMPARE(told, 1);
+            w.close();
+            QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), 5000);
+            QVERIFY(!w.startAgain());
+        }
+        QVERIFY(!QFile::exists(mark));
+        qunsetenv("TEST_INSTALLED");
+    }
+
+    // The engine has died by itself, and somebody clicks: first the radios have to be looked at.
+    void doesNotInstallAfterACrash() {
+        const auto real = qgetenv("SDR_NANNY_ENGINE");
+        const auto back = qScopeGuard([&] {
+            qputenv("SDR_NANNY_ENGINE", real);
+            qunsetenv("TEST_INSTALLED");
+            qunsetenv("TEST_CRASH");
+        });
+        qputenv("SDR_NANNY_ENGINE", QCoreApplication::applicationFilePath().toUtf8());
+        QTemporaryDir d;
+        const auto mark = d.filePath("installed");
+        qputenv("TEST_INSTALLED", mark.toUtf8());
+        qputenv("TEST_CRASH", "1");
+        MainWindow w({});
+        w.show();
+        w.tell = [](const QString &) {};
+        auto news = w.findChild<QFrame *>("news");
+        auto button = news->findChild<QPushButton *>();
+        QTRY_VERIFY_WITH_TIMEOUT(button->isVisible(), 25000);
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Angehalten", 5000);
+        button->click();
+        QTest::qWait(1500);
+        QVERIFY(!QFile::exists(mark));
+        QVERIFY(news->findChild<QLabel *>()->text().contains("nicht einspielen"));
+        w.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), 5000);
+        QVERIFY(!QFile::exists(mark));
     }
 
     void asksBeforeLosingChanges() {
@@ -522,10 +665,16 @@ private slots:
 int main(int argc, char **argv) {
     if (argc > 1 && !qstrcmp(argv[1], "-describe"))
         return puts("{}") < 0;
+    if (argc > 1 && !qstrcmp(argv[1], "-update-run=look"))
+        return puts("{\"Version\":\"99.0.0\",\"Newer\":true,\"Ready\":true}") < 0;
+    if (argc > 1 && !qstrcmp(argv[1], "-update-run=install")) {
+        QFile f(qEnvironmentVariable("TEST_INSTALLED"));
+        return f.open(QIODevice::WriteOnly) ? 0 : 1;
+    }
     if (argc > 1 && !qstrcmp(argv[1], "-app")) {
         puts("{\"Info\":{\"Name\":\"x\",\"Online\":true}}");
         fflush(stdout);
-        while (getchar() != EOF) {
+        while (!qEnvironmentVariableIsSet("TEST_CRASH") && getchar() != EOF) {
         }
         return 3;
     }

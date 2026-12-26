@@ -48,7 +48,7 @@ type program struct {
 	conf                *string
 	ver, sounds, bench  *bool
 	app, describe, save *bool // for the window (app/)
-	directory           *string
+	directory, update   *string
 	simulate            *bool
 	measure             func()
 	check               func() error // do the options fit together?
@@ -76,6 +76,9 @@ func main() {
 		return
 	case *p.directory != "":
 		printDirectory(*p.directory)
+		return
+	case *p.update != "":
+		runUpdate(*p.update)
 		return
 	case *p.sounds:
 		fmt.Println("Wiedergabe (…-audio):")
@@ -192,6 +195,8 @@ func define(fs *flag.FlagSet) *program {
 	desc := fs.Bool("describe", false, "für das Fenster: alle Einstellungen als JSON ausgeben und beenden")
 	save := fs.Bool("save", false, "für das Fenster: Änderungen als JSON lesen, prüfen, speichern und beenden")
 	dir := fs.String("directory", "", "für das Fenster: Empfänger im Internet als JSON ausgeben und beenden (cached oder new)")
+	upd := fs.String("update-run", "", "für das Fenster: nach Updates fragen (look), eins holen (fetch) oder einspielen (install) und beenden")
+	updates := fs.String("update", "auto", "neue Fassungen: auto (laden und einspielen), melden (nur Bescheid sagen) oder aus")
 	fs.Bool("no-browser", false, "veraltet, ohne Wirkung: das Programm öffnet keinen Browser mehr")
 	ver := fs.Bool("version", false, "Version anzeigen")
 	rate := func() float64 {
@@ -203,6 +208,9 @@ func define(fs *flag.FlagSet) *program {
 	var remotes []*flex.Remote
 	rxOn := func() bool { return useRX.or(*simulate) }
 	check := func() (err error) {
+		if *updates != "auto" && *updates != "melden" && *updates != "aus" {
+			return errors.New("update: auto, melden oder aus angeben")
+		}
 		// Switched off means: as if nothing were configured.
 		if *rsp = strings.TrimSpace(*rsp); !rspOn.or(*rsp != "") {
 			*rsp = ""
@@ -268,7 +276,7 @@ func define(fs *flag.FlagSet) *program {
 		}
 		return nil
 	}
-	run := func(quit <-chan struct{}, ready func(*flex.Server)) error {
+	run := func(quit <-chan struct{}, ready func(*flex.Server)) (err error) {
 		if err := dsp.SelfTest(); err != nil {
 			return err
 		}
@@ -305,28 +313,21 @@ func define(fs *flag.FlagSet) *program {
 		log.Printf("SDR-Nanny %s", build)
 		stop := make(chan struct{})
 		s := flex.New(cfg)
-		var ended []chan struct{} // devices that have to be left in a safe state
-		start := func(f func()) {
+		var used []device // they have to be left in a safe state
+		start := func(name string, owed func() bool, f func()) {
 			c := make(chan struct{})
-			ended = append(ended, c)
+			used = append(used, device{name, c, owed})
 			go func() { f(); close(c) }()
 		}
 		// The radio must hear "receive", and the receivers be left idle, before we go.
 		defer func() {
 			close(stop)
-			defer s.Close()
-			late := time.After(5 * time.Second)
-			for _, c := range ended {
-				select {
-				case <-c:
-				case <-late:
-					return
-				}
-			}
+			err = errors.Join(err, await(used, 8500*time.Millisecond))
+			s.Close()
 		}()
 
 		type runner func(func([]int16), func(bool), <-chan struct{})
-		source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int) {
+		source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int, owed func() bool) {
 			r := s.AddSource(name, fs, trim, fe, workers)
 			if g, auto, _ := parseGain(gain); auto { // check has seen it
 				r.SetGain(r.StartGain())
@@ -334,7 +335,7 @@ func define(fs *flag.FlagSet) *program {
 			} else {
 				r.SetGain(g)
 			}
-			start(func() { run(r.Sink, r.SetOnline, stop) })
+			start(name, owed, func() { run(r.Sink, r.SetOnline, stop) })
 			go watchLoad(r, stop)
 		}
 		if rxOn() {
@@ -355,7 +356,7 @@ func define(fs *flag.FlagSet) *program {
 				d := &rx888.Device{Rate: uint32(rate), Firmware: img, Dither: *dither, BiasTee: *bias}
 				fe, run = hw{d}, d.Run
 			}
-			source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers)
+			source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers, nil)
 		}
 		if *rsp != "" {
 			ant := "SDRPLAY"
@@ -377,7 +378,7 @@ func define(fs *flag.FlagSet) *program {
 				}
 				fe, run = d, d.Run
 			}
-			source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2) // the tuner corrects ppm itself
+			source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2, nil) // the tuner corrects ppm itself
 		}
 		for i := range airspys {
 			if f := &airspys[i]; f.on.or(false) {
@@ -388,7 +389,7 @@ func define(fs *flag.FlagSet) *program {
 					}
 				}
 				fe, run := f.open(*simulate, others)
-				source(f.model.Antenna, airspyhf.Out, *f.trim, *f.gain, fe, run, 1)
+				source(f.model.Antenna, airspyhf.Out, *f.trim, *f.gain, fe, run, 1, nil)
 			}
 		}
 		if *ftdx != "" {
@@ -407,11 +408,11 @@ func define(fs *flag.FlagSet) *program {
 			} else {
 				log.Printf("FTDX10 an %s – folgt nur, Senden gesperrt (ftdx10-tx = true schaltet es frei)", *ftdx)
 			}
-			start(func() { r.Run(stop) })
+			start("FTDX10", r.Owed, func() { r.Run(stop) })
 		}
 		for i := range icoms {
 			if r := icoms[i].attach(s, stop); r != nil {
-				start(func() { r.Run(stop) })
+				start(r.Model.Name, r.Owed, func() { r.Run(stop) })
 			}
 		}
 		if *sun != "" {
@@ -429,12 +430,12 @@ func define(fs *flag.FlagSet) *program {
 				t.SetMic(r, *sunMic, sunsdr.Delay)
 				log.Printf("SunSDR2 PRO – SENDEN ERLAUBT, höchstens %d s am Stück", *sunLimit)
 			}
-			source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1)
+			source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1, r.Owed)
 		}
 		for _, k := range remotes { // after the own receivers: these are preferred
 			src := s.AddRemote(k)
 			go src.Play(k.Pull, stop)
-			start(func() { k.Run(stop) })
+			start(k.Name, nil, func() { k.Run(stop) })
 		}
 		real := !*simulate || *ftdx != "" || *sun != ""
 		for i := range icoms {
@@ -462,9 +463,47 @@ func define(fs *flag.FlagSet) *program {
 			return err
 		}
 	}
-	return &program{conf: conf, ver: ver, sounds: sounds, bench: bench, app: app, describe: desc, save: save, directory: dir, simulate: simulate,
+	return &program{conf: conf, ver: ver, sounds: sounds, bench: bench, app: app, describe: desc, save: save, directory: dir, update: upd, simulate: simulate,
 		measure: func() { runBench(rate(), *workers) }, check: check, run: run}
 }
+
+// device is one that works until the program ends; owed, if it can transmit, tells afterwards that it may still do so.
+type device struct {
+	name string
+	done <-chan struct{}
+	owed func() bool
+}
+
+// await waits for the devices and names those of which nobody knows that they are on receive.
+func await(l []device, limit time.Duration) error {
+	late := time.After(limit)
+	var bad []string
+	for _, d := range l {
+		select {
+		case <-d.done:
+		default:
+			select {
+			case <-d.done:
+			case <-late:
+				late = closed // for the others, too
+				log.Printf("%s wird nicht rechtzeitig fertig", d.name)
+				if d.owed != nil {
+					bad = append(bad, d.name)
+				}
+				continue
+			}
+		}
+		if d.owed != nil && d.owed() {
+			bad = append(bad, d.name)
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%s: Empfang nicht bestätigt – bitte am Gerät nachsehen, ob es noch sendet", strings.Join(bad, ", "))
+	}
+	return nil
+}
+
+var closed = func() <-chan time.Time { c := make(chan time.Time); close(c); return c }()
 
 // parseGain reads a gain setting: a number in dB or "auto".
 func parseGain(s string) (db float64, auto bool, err error) {

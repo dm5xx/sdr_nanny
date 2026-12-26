@@ -141,7 +141,7 @@ func (s *Server) serve(c *net.TCPConn) {
 		}
 	}()
 	go x.meterLoop()
-	x.send("V" + version + "\n")
+	x.send("V" + apiVersion + "\n")
 	x.send(fmt.Sprintf("H%08X\n", x.handle))
 
 	r := bufio.NewReaderSize(c, 64<<10)
@@ -350,8 +350,12 @@ func (x *session) command(seq, cmd string) {
 				code = errReadOnly
 			}
 			after = append(after, x.atuStatus, x.interlock)
-		case "dvk":
+		case "dvk", "ntp_sources":
 			code = errReadOnly
+		default:
+			if !slices.Contains(verbs, strings.ToLower(w(0))) {
+				s.strange(w(0))
+			}
 		}
 	}
 }
@@ -459,6 +463,9 @@ func (x *session) subscribe(topic string) {
 		for _, l := range x.mySlices() {
 			l.report()
 		}
+	case "license": // AetherSDR offers these two by licence: the automatic AGC threshold is done here, the Flex's DSP is not
+		x.status("license feature name=auto_agc_t enabled=1 reason=built_in")
+		x.status("license feature name=noise_reduction enabled=0 reason=built_in")
 	case "cwx":
 		x.cwStatus()
 	case "pan":
@@ -649,6 +656,17 @@ func (x *session) display(f []string) (code int, body string, after []func()) {
 				p.setCenter(p.center)
 			}
 		default:
+			if off, none := lacking[k]; none {
+				if wish := v; off.flash && v != off.value && safe(v) {
+					after = append(after, func() {
+						x.status("display pan 0x%08X client_handle=0x%08X %s=%s", p.id, x.handle, off.key, wish)
+						x.status("display pan 0x%08X client_handle=0x%08X %s=%s", p.id, x.handle, off.key, off.value)
+					})
+				}
+				k, v = off.key, off.value
+			} else if !slices.Contains(echoed, k) {
+				s.strange("display " + k)
+			}
 			if safe(k) && safe(v) && len(p.extra) < 64 {
 				p.extra[k] = v
 			}
@@ -794,7 +812,7 @@ func (l *slice) tuneRx() {
 	if l.rit {
 		p.Freq += l.ritHz
 	}
-	p.Freq = l.src.rel(p.Freq)
+	p.RF, p.Freq = p.Freq, l.src.rel(p.Freq)
 	l.rx.SetParams(p)
 }
 
@@ -812,6 +830,7 @@ func (l *slice) use(r *Source) {
 	l.p.Freq = min(l.p.Freq, r.maxHz())
 	r.follow(l.p.Freq)
 	l.rx = dsp.NewReceiver(r.FS, &r.cal, l.audio)
+	l.rx.Pause = &s.txOn
 	l.apply()
 	r.wb.Add(l.rx.Ch)
 }
@@ -890,6 +909,7 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 			}
 		}
 		l.rx = dsp.NewReceiver(src.FS, &src.cal, l.audio)
+		l.rx.Pause = &s.txOn
 		// The first slice is the one the transceiver follows. With a radio
 		// attached it starts where the radio's dial is, not the other way round.
 		l.trx = s.defaultTRX()
@@ -963,6 +983,8 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		}
 		return
 	case "set", "s":
+	case "reset": // of the Flex's DSP parameters
+		return errReadOnly, "", nil
 	default:
 		return
 	}
@@ -1018,7 +1040,14 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 				ok, l.p.AGC = true, v
 			}
 		case "agc_threshold":
-			l.p.AGCT = pct
+			if l.p.AGCT = pct; l.p.AGCAuto && m["agc_threshold_mode"] == "" { // moved by hand
+				l.p.AGCAuto = false
+				changed = append(changed, "agc_threshold_mode")
+			}
+		case "agc_threshold_mode":
+			if ok = v == "auto" || v == "manual"; ok {
+				l.p.AGCAuto = v == "auto"
+			}
 		case "agc_off_level":
 			l.p.AGCOff = pct
 		case "squelch":
@@ -1026,7 +1055,9 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		case "squelch_level":
 			l.p.SqLevel = pct
 		case "nb":
-			ok, l.p.NB = true, on
+			if ok = true; l.src.hasNB() {
+				l.p.NB = on
+			}
 		case "nb_level":
 			l.p.NBLevel = pct
 		case "nr":
@@ -1038,7 +1069,9 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		case "anf_level":
 			l.p.ANFLevel = pct
 		case "rit_on":
-			ok, l.rit = true, on
+			if ok = true; l.src.hasRIT() {
+				l.rit = on
+			}
 		case "rit_freq":
 			l.ritHz = min(max(n, -99999), 99999)
 		case "rtty_mark":
@@ -1087,7 +1120,7 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 					after = append(after, p.report)
 				}
 			}
-			changed = append(changed, "RF_frequency", "ant_list")
+			changed = append(changed, "RF_frequency", "ant_list", "nb", "rit_on")
 		case "txant", "tx_ant":
 			k, ok = "txant", false
 			for _, t := range s.trxs {
@@ -1100,6 +1133,17 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 			continue
 		default:
 			// Everything else is acknowledged by echo, as the client expects.
+			if off, none := lacking[k]; none {
+				if wish := v; off.flash && v != off.value && safe(v) {
+					after = append(after, func() {
+						x.status("slice %d client_handle=0x%08X %s=%s", l.id, x.handle, off.key, wish)
+						x.status("slice %d client_handle=0x%08X %s=%s", l.id, x.handle, off.key, off.value)
+					})
+				}
+				k, v = off.key, off.value
+			} else if !slices.Contains(echoed, k) {
+				s.strange("slice " + k)
+			}
 			if safe(k) && safe(v) && len(l.extra) < 128 {
 				l.extra[k] = v
 				changed = append(changed, k)
@@ -1147,6 +1191,21 @@ func (s *Server) removeSlice(l *slice) {
 	}
 }
 
+func threshold(auto bool) string {
+	if auto {
+		return "auto"
+	}
+	return "manual"
+}
+
+// tellThreshold reports where the automatic AGC threshold is.
+func (l *slice) tellThreshold() {
+	if t := math.Round(l.rx.AutoAGCT()); l.p.AGCAuto && l.p.AGC != "off" && t > 0 && t != l.p.AGCT {
+		l.p.AGCT = t
+		l.report("agc_threshold")
+	}
+}
+
 // report sends a slice's state: the named fields, or all of it.
 func (l *slice) report(keys ...string) {
 	p := &l.p
@@ -1156,12 +1215,12 @@ func (l *slice) report(keys ...string) {
 		{"filter_lo", fmt.Sprintf("%.0f", p.Lo)}, {"filter_hi", fmt.Sprintf("%.0f", p.Hi)},
 		{"active", fmt.Sprint(b2i(l.active))}, {"tx", fmt.Sprint(b2i(l.tx))},
 		{"audio_level", fmt.Sprintf("%.0f", l.level)}, {"audio_pan", fmt.Sprintf("%.0f", l.apan)}, {"audio_mute", fmt.Sprint(b2i(l.mute))},
-		{"agc_mode", p.AGC}, {"agc_threshold", fmt.Sprintf("%.0f", p.AGCT)}, {"agc_off_level", fmt.Sprintf("%.0f", p.AGCOff)},
+		{"agc_mode", p.AGC}, {"agc_threshold", fmt.Sprintf("%.0f", p.AGCT)}, {"agc_threshold_mode", threshold(p.AGCAuto)}, {"agc_off_level", fmt.Sprintf("%.0f", p.AGCOff)},
 		{"squelch", fmt.Sprint(b2i(p.Squelch))}, {"squelch_level", fmt.Sprintf("%.0f", p.SqLevel)},
-		{"nb", fmt.Sprint(b2i(p.NB))}, {"nb_level", fmt.Sprintf("%.0f", p.NBLevel)},
+		{"nb", fmt.Sprint(b2i(p.NB && l.src.hasNB()))}, {"nb_level", fmt.Sprintf("%.0f", p.NBLevel)},
 		{"nr", fmt.Sprint(b2i(p.NR))}, {"nr_level", fmt.Sprintf("%.0f", p.NRLevel)},
 		{"anf", fmt.Sprint(b2i(p.ANF))}, {"anf_level", fmt.Sprintf("%.0f", p.ANFLevel)},
-		{"rit_on", fmt.Sprint(b2i(l.rit))}, {"rit_freq", fmt.Sprintf("%.0f", l.ritHz)},
+		{"rit_on", fmt.Sprint(b2i(l.rit && l.src.hasRIT()))}, {"rit_freq", fmt.Sprintf("%.0f", l.ritHz)},
 		{"xit_on", "0"}, {"xit_freq", "0"}, {"dax", fmt.Sprint(l.dax)},
 		{"rtty_mark", fmt.Sprintf("%.0f", p.Mark)}, {"rtty_shift", "170"}, {"digu_offset", "1500"}, {"digl_offset", "2210"},
 		{"rxant", l.src.antenna()}, {"txant", l.trx.name()}, {"ant_list", l.sess.s.antennas(l.src.antenna())}, {"tx_ant_list", l.sess.s.txAntennas(l.trx)},
@@ -1206,11 +1265,18 @@ func (x *session) meterLoop() {
 	var seq uint8
 	t := time.NewTicker(60 * time.Millisecond)
 	defer t.Stop()
-	for {
+	for n := 0; ; n++ {
 		select {
 		case <-x.quit:
 			return
 		case <-t.C:
+		}
+		if n%16 == 0 {
+			x.s.mu.Lock()
+			for _, l := range x.mySlices() {
+				l.tellThreshold()
+			}
+			x.s.mu.Unlock()
 		}
 		d := x.dest.Load()
 		if d == nil || !x.s.online() {

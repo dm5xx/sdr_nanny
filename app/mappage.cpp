@@ -242,7 +242,7 @@ void MapPage::add(const Receiver &r) {
         emit changed("openwebrx", (entries(openwebrx) << r.url).join(", "));
         return;
     }
-    QStringList names{"RX888", "SDRPLAY", "FTDX10", "SUNSDR", "SUNSDR-1", "SUNSDR-2", "AIRSPYHF", "DISCOVERY", "KEINE", "IC7300", "IC7851", "IC7800"};
+    QStringList names{"RX888", "SDRPLAY", "FTDX10", "SUNSDR", "SUNSDR-1", "SUNSDR-2", "AIRSPYHF", "DISCOVERY", "KEINE", "IC7300", "IC7110", "IC7610", "IC7760", "IC7851", "IC7800"};
     auto l = entries(kiwi);
     for (int i = 0; i < l.size(); i++) // without a name the engine calls it KIWI1, KIWI2, …
         names << (l[i].contains('@') ? l[i].section('@', 0, 0).trimmed().toUpper() : "KIWI" + QString::number(i + 1));

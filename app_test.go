@@ -20,7 +20,7 @@ import (
 func TestWindowKnowsEveryOption(t *testing.T) {
 	fs := flag.NewFlagSet("", flag.ContinueOnError)
 	define(fs)
-	known := map[string]bool{"config": true, "sim": true, "bench": true, "version": true, "list-audio": true, "no-browser": true, "app": true, "describe": true, "save": true, "directory": true}
+	known := map[string]bool{"config": true, "sim": true, "bench": true, "version": true, "list-audio": true, "no-browser": true, "app": true, "describe": true, "save": true, "directory": true, "update-run": true}
 	for _, g := range settings.Groups() {
 		if g.Switch != "" {
 			o := fs.Lookup(g.Switch)
@@ -144,5 +144,38 @@ func TestServeApp(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "unverständlicher Befehl") {
 		t.Errorf("log %q", logs.String())
+	}
+}
+
+// Every device with a switch has its picture of AetherSDR, and the pictures name real switches.
+func TestAetherDevices(t *testing.T) {
+	want := map[string]bool{"": true} // the receivers on the internet
+	for _, g := range settings.Groups() {
+		if g.Switch != "" {
+			want[g.Switch] = true
+		}
+	}
+	for _, d := range aetherDevices() {
+		if !want[d.Switch] || len(d.Map) < 10 {
+			t.Errorf("%s: switch %q, %d entries", d.Title, d.Switch, len(d.Map))
+		}
+		delete(want, d.Switch)
+	}
+	if len(want) > 0 {
+		t.Error("no picture for", want)
+	}
+}
+
+// A device that does not end, or not on receive, is named; a receiver alone is no reason for alarm.
+func TestAwait(t *testing.T) {
+	done, never := make(chan struct{}), make(chan struct{})
+	close(done)
+	yes, no := func() bool { return true }, func() bool { return false }
+	if err := await([]device{{"A", done, no}, {"B", done, nil}, {"C", never, nil}}, 10*time.Millisecond); err != nil {
+		t.Error(err)
+	}
+	err := await([]device{{"A", never, no}, {"B", done, no}, {"C", never, no}, {"D", done, yes}}, 10*time.Millisecond)
+	if err == nil || !strings.HasPrefix(err.Error(), "A, C, D: ") {
+		t.Error(err)
 	}
 }

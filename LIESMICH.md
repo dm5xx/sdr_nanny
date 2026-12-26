@@ -9,7 +9,7 @@ Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio n
 | KiwiSDR und Web-888 im Internet | je eine RX-Antenne mit dem Namen des Ortes, auf der Weltkarte ausgesucht |
 | SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
 | FTDX10 | TX-Antenne „FTDX10“ |
-| Icom IC-7300, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7851“, „IC7800“; auf Wunsch auch RX-Antennen mit demselben Namen (Ton und Wasserfall des Geräts), sonst Empfang über einen der anderen Empfänger |
+| Icom IC-7300, IC-7110, IC-7610, IC-7760, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7110“, „IC7610“, „IC7760“, „IC7851“, „IC7800“; auf Wunsch auch RX-Antennen mit demselben Namen (Ton und Wasserfall des Geräts), sonst Empfang über einen der anderen Empfänger |
 | SunSDR2 PRO (LAN) | RX-Antenne „SUNSDR“, 300 kHz am Stück, bis 6 m; TX-Antenne „SUNSDR“ |
 
 Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster. Schaltest du ein Gerät aus, verschwindet seine Antenne und die Slices weichen auf die andere aus; kommt es wieder, kehren sie zurück.
@@ -22,6 +22,8 @@ Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster.
 3. In AetherSDR das Radio „SDR-Nanny“ auswählen.
 
 Das Fenster startet den Funkteil `sdr-nanny-engine.exe` unsichtbar mit und beendet ihn beim Schließen; die Geräte gehen dabei auf Empfang, auch wenn das Fenster abstürzt. Die folgenden Abschnitte nennen die Einstellungen so, wie sie in `sdr-nanny.conf` heißen; im Fenster stehen dieselben mit deutschem Namen. Die alte Statusseite im Browser gibt es weiter unter http://localhost:8073, sie öffnet sich nicht mehr von selbst.
+
+**Updates:** SDR-Nanny sucht kurz nach dem Start und dann alle 6 Stunden auf https://dm5xx.hamradioland.de/sdr-nanny/ nach einer neuen Fassung, prüft ihre Unterschrift und spielt sie ein: wenn eine Minute lang kein Programm verbunden war, oder beim Beenden. Es startet dann neu, deine `sdr-nanny.conf` bleibt unverändert. Unter „Einstellungen → Allgemein“ lässt sich das auf „nur melden“ oder „nicht suchen“ stellen (`update = auto`, `melden` oder `aus`). Die vorige Fassung liegt bis zum nächsten Update im Ordner `update\old`.
 
 Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VPN: Das Protokoll kennt kein Passwort, die Ports dürfen nicht offen im Internet stehen. Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073.
 
@@ -66,28 +68,30 @@ Vor jedem Tasten liest das Programm Frequenz und Betriebsart am FTDX10 nach und 
 
 Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
 
-## Senden mit Icom IC-7300, IC-7851 und IC-7800
+## Senden mit Icom
 
-**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst: siehe nächster Abschnitt. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
+**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst: siehe nächster Abschnitt. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7110…`, `ic7610…`, `ic7760…`, `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
 
-| Einstellung am Gerät | IC-7300, IC-7851 | IC-7800 |
+Beim **IC-7110** stammen alle Angaben aus Icoms vorläufiger Anleitung, das Gerät ist noch nicht im Handel; eingebunden ist es bis 74,8 MHz, 2 m und 70 cm nicht. Auch eine Relaisablage (DUP) sperrt dort das Senden, gemeldet als „SPLIT ist an“. Beim **IC-7760** hängt der PC am USB-Anschluss des Bedienteils.
+
+| Einstellung am Gerät | alle außer IC-7800 | IC-7800 |
 |---|---|---|
 | Anschluss | USB | RS-232 (`RS-232C Function` auf CI-V) oder REMOTE über CI-V-Adapter |
 | USB SEND | **OFF** | – |
-| MOD-Eingang für DATA OFF und DATA (IC-7851: DATA1) | USB | ACC oder S/P DIF, Ton über eine eigene Soundkarte |
+| MOD-Eingang für DATA OFF und DATA (IC-7610, IC-7760, IC-7851: DATA1) | USB | ACC oder S/P DIF, Ton über eine eigene Soundkarte |
 | USB Keying (CW) | wie `…-cw`, z. B. DTR (IC-7851: USB1 DTR) | – (`…-cw` braucht eine eigene Schnittstelle an der Tastenbuchse) |
 | Time-Out Timer | z. B. 5 Minuten | – |
 | SPLIT | aus | aus |
 
-Das Programm liest beim IC-7300 und IC-7851 diese Einstellungen und zeigt in der Übersicht, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
+Das Programm liest (außer beim IC-7800) diese Einstellungen und zeigt in der Übersicht, was nicht passt. Es verstellt sie nicht. Vor jedem Tasten liest es Frequenz und Betriebsart am Gerät nach und sendet nur, wenn sie zum Slice passen. Bei SPLIT, ΔTX oder gewähltem Zweitempfänger (SUB) verweigert es das Senden; beim IC-7800 selbst darauf achten, sein Handbuch nennt für diese Abfragen keine Befehle. Reißt die Verbindung beim Senden ab, schaltet das Programm das Gerät nach dem Wiederverbinden zuerst auf Empfang. Bis dahin kann nur der Time-Out Timer des Geräts das Senden beenden. Vor dem ersten Senden gilt dasselbe wie beim FTDX10: Empfänger sicher abtrennen, an der Dummy-Load mit kleiner Leistung anfangen.
 
 ## Empfangen mit dem Icom selbst
 
-**Auch das ist noch nie an einem echten Gerät erprobt.** `ic7300-rx = <Aufnahmegerät>` macht den Icom zusätzlich zur RX-Antenne „IC7300“ (entsprechend `ic7851-rx`, `ic7800-rx`). Das Aufnahmegerät ist die USB-Soundkarte des Icom; ihren Namen zeigt „Audiogeraete anzeigen.bat“ unter „Aufnahme“. Ein anderer Empfänger ist dann nicht nötig.
+**Auch das ist noch nie an einem echten Gerät erprobt.** `ic7300-rx = <Aufnahmegerät>` macht den Icom zusätzlich zur RX-Antenne „IC7300“ (bei den anderen entsprechend, z. B. `ic7610-rx`). Das Aufnahmegerät ist die USB-Soundkarte des Icom; ihren Namen zeigt „Audiogeraete anzeigen.bat“ unter „Aufnahme“. Ein anderer Empfänger ist dann nicht nötig.
 
-| Einstellung am IC-7300, IC-7851 | Wert |
+| Einstellung (alle außer IC-7800) | Wert |
 |---|---|
-| CI-V USB Port | Unlink from [REMOTE] |
+| CI-V USB Port (nicht bei IC-7110 und IC-7760) | Unlink from [REMOTE] |
 | CI-V-Baudrate für USB | 115200, dazu `ic7300-rate = 115200` |
 | AF/IF-Ausgang zu USB | AF, Pegel nicht 0 |
 
@@ -109,6 +113,20 @@ Vor dem ersten Senden:
 - RX888 und SDRplay müssen auch hier beim Senden sicher abgetrennt sein.
 
 Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W auf 160 m bis 17 W auf 10 m), `sunsdr-power` gilt nur beim Start. Zeigt ein Wattmeter andere Watt als AetherSDR, gleicht `sunsdr-power-trim` die Anzeige aus (in dB, 16,2 W statt 19 W sind `-0.7`). Auf der Karte des Senders in der Übersicht stehen nur Regler, die AetherSDR nicht hat: Drive (SunSDR) oder Audio-Pegel (FTDX10, Icom); das „i“ erklärt sie. „Zuordnung der Regler“ zeigt, was du in AetherSDR bedienst, was auf der Karte und was ohne Funktion ist. **TUNE** sendet höchstens 15 s einen Träger mit der Tune Power, **ATU** startet den Tuner in FTDX10 und Icom. Beides zuerst an der Dummy-Load versuchen. VOX ist mit Absicht aus. **Drive** ist die Aussteuerung: 100 % wie bei ExpertSDR, bei Digimodes unabhängig vom Pegel aus WSJT-X. Dadurch kommt jetzt deutlich mehr Leistung heraus als bis Fassung 3.4.4, also zuerst mit wenig Prozent an der Dummy-Load messen. Eine neue Frequenz gilt erst ab dem nächsten Tastendruck. Auf Empfang schaltet das Programm nach `sunsdr-tx-limit` Sekunden, wenn AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Meldet es „bestätigt das Ende der Sendung nicht“, sofort am Gerät nachsehen.
+
+## Was in AetherSDR geht und was nicht
+
+Die Seite „AetherSDR“ zeigt die Bedienfelder von AetherSDR und streicht für das gewählte Gerät rot durch, was dort nicht geht. Abgedunkelt ist, was zum anderen Gerät gehört, bei einem Empfänger also alles zum Senden. Zeigt die Maus auf einen Regler, steht dort warum; darunter ist dasselbe als Liste. Die Schalter, die kein Gerät hat (NRL, ANFL, ANFT, XIT, WNB …), springen in AetherSDR von selbst zurück.
+
+**Neues AetherSDR:** Du kannst es jederzeit aktualisieren. Ist es neuer als das hier geprüfte, steht das oben im Fenster, und SDR-Nanny sucht sofort nach einer passenden Fassung. Benutzt AetherSDR etwas, das SDR-Nanny nicht kennt, steht es auf derselben Seite und im Protokoll.
+
+## Über das Internet hören, mit dem eigenen Gerät senden
+
+1. Weltkarte: einen KiwiSDR oder Web-888 wählen, „Als RX-Antenne hinzufügen“, dann „Speichern und neu starten“.
+2. Einstellungen des Senders: „Senden erlauben“ einschalten, beim FTDX10 und Icom auch „Sende-Audio“ (für CW „CW-Tastung“).
+3. In AetherSDR im Slice als RX-Antenne den Namen des Empfängers wählen, als TX-Antenne den Sender, und TX einschalten.
+
+Der Sender folgt Frequenz und Betriebsart des Slices. Beim Senden ist der Ton stumm, du hörst dich also nicht über den fernen Empfänger. Der Ton von dort kommt über das Internet verzögert, das stört vor allem bei schnellem Wechsel zwischen Hören und Senden. OpenWebRX geht nicht auf diesem Weg, sondern über den Eintrag als Web-888 in AetherSDR (nächster Abschnitt). Die alten „WebSDR“-Seiten (websdr.org) lassen sich nicht einbinden, dort bleibt nur der Browser. Ob das Senden mit einem fernen Empfänger in einem Contest zählt, sagen dessen Regeln.
 
 ## Mit anderen Empfängern mischen
 

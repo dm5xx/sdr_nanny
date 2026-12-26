@@ -54,6 +54,7 @@ type FTDX10 struct {
 	atu      int  // antenna tuner: 1 start, 2 off, 0 nothing to do
 	undone   bool // a start was taken back before it went out
 	after    leave
+	tuning   bool // only Run: the antenna tuner was started and its end not seen yet
 	owed     bool // only Run: we keyed and the radio has not been seen on receive since
 
 	kmu  sync.Mutex
@@ -255,6 +256,14 @@ func (r *FTDX10) State() string {
 
 // Run talks to the radio until stop closes, and leaves it unkeyed.
 func (r *FTDX10) Run(stop <-chan struct{}) {
+	defer func() {
+		if r.Owed() { // the last chance
+			if p, err := r.open(r.Port, r.Baud); err == nil {
+				r.unkey(p)
+				p.Close()
+			}
+		}
+	}()
 	r.mu.Lock()
 	if r.wake == nil {
 		r.wake = make(chan struct{}, 1)
@@ -360,6 +369,29 @@ func ask(p io.ReadWriter, cmd string, answer bool) (string, error) {
 	return "", fmt.Errorf("%w auf %s; (Gerät an? CAT-Rate wie im Menü?)", errNoAnswer, cmd)
 }
 
+// unkey repeats "receive" until the radio confirms it.
+func (r *FTDX10) unkey(p io.ReadWriter) {
+	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if r.tuning {
+			ask(p, "AC000", false)
+		}
+		if _, err := ask(p, "TX0", false); err != nil {
+			return
+		}
+		tx, err := ask(p, "TX", true)
+		if err != nil {
+			return
+		}
+		if tx == "0" || tx == "2" && !r.tuning { // 2: the operator transmits, or the tuner
+			r.owed, r.tuning = false, false
+			return
+		}
+	}
+}
+
+// Owed tells, once Run has ended, that the radio may still be transmitting for us.
+func (r *FTDX10) Owed() bool { return r.owed || r.tuning }
+
 // dial reads frequency and mode; an unknown mode is "".
 func dial(p io.ReadWriter) (hz float64, mode string, err error) {
 	fa, err := ask(p, "FA", true)
@@ -401,10 +433,13 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	// Whatever happens, the last thing the radio hears from us is "receive".
 	defer func() {
 		io.WriteString(p, "TX0;")
+		if r.Owed() {
+			r.unkey(p)
+		}
 		r.mu.Lock()
 		w := r.after.w
 		r.mu.Unlock()
-		if w != 0 {
+		if w != 0 && !r.Owed() { // never more power for a radio that may still transmit
 			time.Sleep(50 * time.Millisecond) // on receive first
 			fmt.Fprintf(p, "PC%03d;", min(max(w, 5), 100))
 		}
@@ -415,6 +450,20 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		return err
 	}
 	log.Printf("[ftdx10] verbunden an %s, Geräte-ID %s", r.Port, id)
+	// The link may have broken while transmitting, or this program been killed: first of all receive.
+	tx, err := ask(p, "TX", true)
+	if err != nil {
+		return err
+	}
+	if tx == "1" || r.Owed() {
+		log.Print("[ftdx10] vielleicht noch auf Sendung – schalte das Gerät auf Empfang")
+		r.owed = r.owed || tx == "1"
+		if r.unkey(p); r.Owed() {
+			log.Print("[ftdx10] das Gerät bestätigt den Empfang nicht – bitte sofort nachsehen!")
+		} else if r.Keyed != nil {
+			r.Keyed(false)
+		}
+	}
 	var keyedAt time.Time // when we keyed; zero = we did not
 	r.mu.Lock()
 	if r.wantW == 0 {
@@ -432,6 +481,9 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	for n := 0; ; n++ {
 		r.mu.Lock()
 		key, gen, w := r.key, r.keyGen, r.wantW
+		if r.Owed() && keyedAt.IsZero() && tuner.IsZero() {
+			w = 0 // later: no other power for a radio that should be on receive and is not
+		}
 		if w != 0 {
 			r.watts, r.wantW = w, 0
 		}
@@ -525,6 +577,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 					return err
 				}
 				if ok {
+					r.tuning = true
 					if _, err = ask(p, "AC002", false); err != nil {
 						return err
 					}
@@ -628,8 +681,11 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		r.mu.Unlock()
 		// The server waits for the end even if the radio never transmitted.
 		over := !now && (edge && tuner.IsZero() && !stopped || tuned || r.owed && keyedAt.IsZero())
-		if over {
+		if over && txs == "0" {
 			r.owed = false
+		}
+		if txs == "0" && tuner.IsZero() {
+			r.tuning = false
 		}
 		// Back to receive comes before the dial, transmit after it.
 		if over && r.Keyed != nil {

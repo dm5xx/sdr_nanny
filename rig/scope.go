@@ -186,8 +186,8 @@ type scopeRun struct {
 	hint   string
 }
 
-const scopeHint = `Das Gerät gibt keine Spektrumdaten aus, der Wasserfall bleibt leer – im Menü "CI-V USB Port" auf "Unlink from [REMOTE]" ` +
-	`und die CI-V-Baudrate für USB auf 115200 stellen, dazu "%s-rate = 115200" in der sdr-nanny.conf`
+const scopeHint = `Das Gerät gibt keine Spektrumdaten aus, der Wasserfall bleibt leer – im Menü CI-V, soweit vorhanden, "CI-V USB Port" auf "Unlink from [REMOTE]" ` +
+	`und die Baudrate für USB auf 115200 stellen, dazu "%s-rate = 115200" in der sdr-nanny.conf`
 
 // tick starts the output, tries again while the radio refuses, and follows the
 // panadapter's width. It must not be called while transmitting.

@@ -1,4 +1,4 @@
-# Übergabe SDR-Nanny (Stand 25.12.2026, Version 3.0)
+# Übergabe SDR-Nanny (Stand 26.12.2026, Version 3.9.0)
 
 ## 1. Worum es geht
 
@@ -29,7 +29,7 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo, RSP1 oder RSP2pro am HF-Ab
 | FTDX10: PC-Mikrofon, DAX/TCI-Audio | fertig | nachgebaut; Windows-Soundausgabe nur übersetzt |
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
 | RSPduo/RSP1/1A/1B/RSP2(pro) | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
-| Icom IC-7300, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
+| Icom IC-7300, IC-7110, IC-7610, IC-7760, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
 | Icom als Empfänger (Wasserfall und Ton vom Gerät, `ic7300-rx`) | fertig | nachgebautes Gerät `test/icom.py`, `rig/scope_test.go`, `flex/direct_test.go`; Windows-Aufnahme nur übersetzt; Pegel des Wasserfalls geschätzt; IC-7800 ohne Wasserfall |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
 | SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
@@ -38,6 +38,8 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo, RSP1 oder RSP2pro am HF-Ab
 | KiwiSDR und Web-888 als RX-Antenne | fertig | `flex/remote_test.go`, echte Server im Internet |
 | Weltkarte, Geräteschalter | fertig | `app/test_app.cpp`, `directory/`, echte Listen |
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
+| Seite „AetherSDR“: Bild je Gerät, was nicht geht | fertig, gegen 26.12.4 | `flex/aether_test.go`, `app/test_app.cpp`, Bilder aus dem echten AetherSDR (`tools/aether_shots.py`) |
+| Updates von selbst (`update/`, `app/updater.cpp`) | fertig | `update/update_test.go`, `app/test_app.cpp` |
 | Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
 
 **Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR .** Unter Windows laufen bisher das Fenster und der Funkteil mit simuliertem Empfänger.
@@ -66,6 +68,11 @@ Offene Sicherheitsfragen beim SunSDR:
 - Leistung ist in Prozent, umgerechnet mit `255·√(p/100)`. Voller Ausschlag sind laut solsdr etwa 6,5 W auf 160 m bis 17 W auf 10 m.
 
 ## 4. Weitere offene Punkte
+
+- **Updates (Wunsch des Nutzers, 26.12.2026):** SDR-Nanny holt neue Fassungen von `https://dm5xx.hamradioland.de/sdr-nanny/` und spielt sie selbst ein. Veröffentlichen mit `packaging\publish.ps1`, der Schlüssel liegt außerhalb des Repositorys (`workflows.md`). Fassungen vor 3.8.0 können das noch nicht, 3.8.0 muss einmal von Hand eingespielt werden.
+- **Neues AetherSDR:** Ablauf in `workflows.md` unter „New AetherSDR“. Gemeldet wird seit 3.9.0 die Flex-Firmware 4.3.16 (vorher 3.3.28), die erste Zeile der Verbindung nennt wie beim echten Gerät die API-Version 1.4.0.0. Dadurch bietet AetherSDR die automatische AGC-Schwelle an, die SDR-Nanny selbst nachführt (`noise` in `dsp/receiver.go`). Die erweiterten DSP-Parameter sind als nicht lizenziert gemeldet, NTP-Zeitquellen werden abgelehnt: beides sitzt nur im Flex.
+- **IC-7110:** Werte aus Icoms vorläufiger CI-V-Anleitung (Gerät noch nicht im Handel); nach Erscheinen mit der endgültigen Fassung vergleichen (`IcomModels` in `rig/icom.go`).
+- Endet das Programm, ohne dass ein Sender „Empfang“ bestätigt hat, meldet es das jetzt (`await` in `main.go`, `Owed` der Geräte), und es wird kein Update eingespielt. Nur am Gerät zu klären: Was tun FTDX10 und Icom, wenn beim Senden das USB-Kabel abgezogen wird?
 
 - **CW-Takt unter Last:** Im Test wurden Zeichen bei ausgelastetem Rechner um 10 bis 35 ms ungleichmäßig, auch schon in 2.0. Idee: Goroutine in `flex/cw.go` (`keyer.run`) an einen Thread mit hoher Priorität binden.
 - `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Pegel des RX888). Die Audio-Aussetzer kamen vom simulierten SDRplay, der fast 90 % der Echtzeit brauchte (behoben am 25.12.2026). Mit echten Geräten kann derselbe Effekt auftreten, wenn der zweite Empfänger mehr als etwa 32 ms zu spät liefert (`slack` in `flex/source.go`).

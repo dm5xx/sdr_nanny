@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -29,6 +30,8 @@ type fakeYaesu struct {
 	ids  int  // sessions
 	dead bool // the link is lost
 	pc   string
+
+	keepsTuning bool // whatever it is told
 }
 
 func (f *fakeYaesu) Close() error { return nil }
@@ -82,7 +85,9 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 	case strings.HasPrefix(c, "PC"):
 		f.pc = c[2:]
 	case strings.HasPrefix(c, "AC"):
-		f.ac = int(c[4] - '0')
+		if f.ac = int(c[4] - '0'); f.keepsTuning && f.ac == 0 {
+			f.ac = 2
+		}
 		if f.ac == 2 {
 			f.tx = 2
 		}
@@ -96,6 +101,7 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 		f.mode = c[3:]
 	case c == "TX0" || c == "TX1":
 		switch {
+		case c == "TX0" && f.keepsTuning && f.tx == 2:
 		case c == "TX0" && f.miss > 0 && f.tx == 1:
 			f.miss--
 		case c == "TX0" || !f.noTX:
@@ -425,4 +431,148 @@ func TestFTDX10DialAndModeAfterTransmission(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	r.PTT(false)
 	wait("Drehknopf", func() bool { e := events(); return e[len(e)-1] == "7150000 USB" })
+}
+
+// The program ends while transmitting: what the radio did not confirm is not taken for receive.
+func TestFTDX10EndsKeyed(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		miss int
+		lost bool
+		want bool
+	}{{"confirmed", 2, false, false}, {"deaf", 1000, false, true}, {"unplugged", 0, true, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := &fakeYaesu{hz: 7100000, mode: "1", miss: c.miss, ids: 0}
+			var up atomic.Bool
+			r := &FTDX10{Port: "test", open: func(string, int) (io.ReadWriteCloser, error) { return f, nil },
+				Changed: func(float64, string) { up.Store(true) }}
+			stop, done := make(chan struct{}), make(chan struct{})
+			go func() { r.Run(stop); close(done) }()
+			until := func(ok func() bool) {
+				for end := time.Now().Add(4 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("too late")
+					}
+				}
+			}
+			until(up.Load)
+			r.Follow(7100000, "LSB")
+			r.PTT(true)
+			until(func() (on bool) { f.with(func() { on = f.tx == 1 }); return })
+			f.with(func() { f.dead = c.lost })
+			close(stop)
+			<-done
+			if r.Owed() != c.want {
+				t.Error("owed:", r.Owed())
+			}
+		})
+	}
+}
+
+// yaesuUntilStop runs the driver, waits for ready, does what is given and ends it.
+func yaesuUntilStop(t *testing.T, f *fakeYaesu, act func(*FTDX10), ready func() bool) *FTDX10 {
+	var up atomic.Bool
+	r := &FTDX10{Port: "test", open: func(string, int) (io.ReadWriteCloser, error) { return f, nil },
+		Changed: func(float64, string) { up.Store(true) }}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { r.Run(stop); close(done) }()
+	until := func(ok func() bool) {
+		for end := time.Now().Add(4 * time.Second); !ok() && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		}
+	}
+	until(up.Load)
+	r.Follow(7100000, "LSB")
+	act(r)
+	until(ready)
+	close(stop)
+	<-done
+	return r
+}
+
+// The program was killed while transmitting and is started again: the radio still transmits.
+func TestFTDX10FoundKeyed(t *testing.T) {
+	t.Parallel()
+	for miss, want := range map[int]bool{3: false, 1000: true} {
+		f := &fakeYaesu{hz: 7100000, mode: "1", tx: 1, miss: miss}
+		on := func() (on bool) { f.with(func() { on = f.tx == 1 }); return }
+		r := yaesuUntilStop(t, f, func(*FTDX10) {}, func() bool { return !on() })
+		if on() != want || r.Owed() != want {
+			t.Errorf("%d lost: transmitting %v, owed %v", miss, on(), r.Owed())
+		}
+	}
+}
+
+// A radio that may still transmit does not get its full power back.
+func TestFTDX10NoPowerWhileKeyed(t *testing.T) {
+	t.Parallel()
+	f := &fakeYaesu{hz: 7100000, mode: "1", miss: 1000}
+	yaesuUntilStop(t, f, func(r *FTDX10) { r.SetPower(10); r.PowerAfter(100); r.PTT(true) }, func() (on bool) { f.with(func() { on = f.tx == 1 }); return })
+	if f.pc == "100" {
+		t.Error("full power while keyed")
+	}
+}
+
+// The program ends while the antenna tuner works.
+func TestFTDX10EndsTuning(t *testing.T) {
+	t.Parallel()
+	for _, deaf := range []bool{false, true} {
+		f := &fakeYaesu{hz: 7100000, mode: "1", keepsTuning: deaf}
+		r := yaesuUntilStop(t, f, func(r *FTDX10) { r.AntennaTuner(true) }, func() (on bool) { f.with(func() { on = f.tx == 2 }); return })
+		if r.Owed() != deaf {
+			t.Errorf("deaf %v: owed %v", deaf, r.Owed())
+		}
+	}
+}
+
+// The link breaks while transmitting and comes back: first receive, and only then the full power.
+func TestFTDX10BackKeyed(t *testing.T) {
+	t.Parallel()
+	for miss, want := range map[int]string{2: "100", 1000: "010"} {
+		f := &fakeYaesu{hz: 7100000, mode: "1", miss: miss}
+		keyed := func() (on bool) { f.with(func() { on = f.tx == 1 }); return }
+		early := false
+		yaesuUntilStop(t, f, func(r *FTDX10) {
+			r.SetPower(10)
+			r.PowerAfter(100)
+			r.PTT(true)
+			for end := time.Now().Add(3 * time.Second); !keyed() && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			}
+			f.with(func() { f.dead = true })
+			time.Sleep(400 * time.Millisecond)
+			f.with(func() { f.dead = false })
+		}, func() bool {
+			f.with(func() { early = early || f.tx == 1 && f.pc == "100" })
+			return !keyed() && f.pc == "100"
+		})
+		if early || f.pc != want {
+			t.Errorf("%d lost: power %s, while keyed %v", miss, f.pc, early)
+		}
+	}
+}
+
+// The link breaks while the tuner works, which pauses just when it is back.
+func TestFTDX10BackTuning(t *testing.T) {
+	t.Parallel()
+	f := &fakeYaesu{hz: 7100000, mode: "1"}
+	stopped := func() (ok bool) {
+		f.with(func() { ok = strings.Contains(strings.Join(f.log, ","), "AC000") })
+		return
+	}
+	yaesuUntilStop(t, f, func(r *FTDX10) {
+		r.AntennaTuner(true)
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			on := false
+			if f.with(func() { on = f.ac == 2 }); on {
+				break
+			}
+		}
+		f.with(func() { f.dead, f.tx = true, 0 })
+		time.Sleep(400 * time.Millisecond)
+		f.with(func() { f.dead = false })
+		for end := time.Now().Add(5 * time.Second); !stopped() && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		}
+		if !stopped() {
+			t.Error("the tuner was not stopped")
+		}
+	}, func() bool { return true })
 }

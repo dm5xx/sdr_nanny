@@ -10,6 +10,8 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 | UI tests | `cd web-tests; npm test` | real program with `-sim`, built by the global setup into `web-tests/.bin/` |
 | Window | `cmake -S app -B app/build -G Ninja; cmake --build app/build`; test: `app/build/test_app.exe [test] -o out.txt,txt` | MSYS2 UCRT64 (`C:\msys64\ucrt64\bin` first in PATH), packages `mingw-w64-ucrt-x86_64-{gcc,qt6-base,cmake,ninja,libusb}` (libusb only for `airspyhf.dll`); `SDR_NANNY_ENGINE` = Go program, `SDR_NANNY_SHOTS=<dir>` saves pictures; opens windows for some seconds |
 | Release | `powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 3.0` | keeps an existing `fertig\sdr-nanny\sdr-nanny.conf` |
+| Publish | `$env:SDR_NANNY_SFTP = "<WinSCP session>"; powershell -ExecutionPolicy Bypass -File packaging\publish.ps1 -Version 3.8.0 -Notes "..."` | after `test.ps1`; `-DryRun` builds and signs only. Every installation with `update = auto` takes it by itself: ask the user before |
+| New AetherSDR | `python tools/aether_check.py`, then `tools/aether_shots.py <portable> <engine.exe>` | see below |
 | Try without devices | `fertig\sdr-nanny\sdr-nanny.exe -sim` | status page on :8073 |
 | Against the real internet | `KIWI_LIVE=<url> go test ./flex -run TestLive -v`; `DIRECTORY_LIVE=1 go test ./directory -v`; `AIRSPYHF_DLL=<folder> go test ./airspyhf -run Library -v` | skipped without the variable |
 | Logo and icon | `node tools/gen_logo.js` | draws `app/logo.png` and `app/sdr-nanny.ico` from `app/logo.svg` and `app/icon.svg`; needs `web-tests/node_modules` |
@@ -17,7 +19,19 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 | Real SunSDR, receive only | `SDR_NANNY_SUNSDR=<ip>:<port>:<data port> go test ./sunsdr -run TestLive -v -count=1` | 20 s; no other program may use the radio |
 | Pictures of the map | `SDR_NANNY_DIRECTORY=<Parts as JSON> SDR_NANNY_SHOTS=<dir> test_app looksLikeAMap` | also prints ms per picture |
 
+## New AetherSDR
+
+1. `python tools/aether_check.py`: new and gone words of its Flex backend. Decide each: support it, or `lacking`/`echoed`/`verbs` in `flex/aether.go`. Read its changelog, too.
+2. Unpack `AetherSDR-<v>-Windows-x64-portable.zip` (GitHub release, check SHA256SUMS.txt), run `tools/aether_shots.py`: new pictures and the names of new controls.
+   AetherSDR may write a switch under another name than it reads (`lms_nr` -> `nrl`), and WNB/Record go back only when the reported value changes: see `lack` in `flex/aether.go`.
+3. Set `AetherVersion`; `go test ./flex -run Aether` names every control without a decision. 4. `aether_check.py --accept`, `test.ps1`, publish.
+
+5. A newer Flex firmware known to AetherSDR (`firmwareAtLeast` in its `FlexBackend.cpp`): raise `version` in `flex/server.go` and handle what it unlocks. Some of it also needs a `license feature` (session.go, `subscribe`).
+
 ## Gotchas
+
+- The key that signs releases is `~/.sdr-nanny/update.key`, not in the repository. Lost: no installed program accepts an update any more. Leaked: make a new one and a release with it.
+- WinSCP sessions have a local folder of their own: `get x` / `put x` without an absolute local path works there and overwrites files (happened 2026-12-26 in another project).
 
 - `moc` loses every class after a raw string literal `R"(…)"` in `test_app.cpp` ("undefined reference to vtable").
 - Never more than two window tests or `-sim` engines at once: each needs about three cores; with three `-describe` took over 10 s and tests failed at random.

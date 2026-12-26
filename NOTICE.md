@@ -3,7 +3,7 @@
 SDR-Nanny steht unter der GNU GPL, Version 3 oder neuer (LICENSE).
 
 - **Aether-gate**, © 2026 Nigel Fenton (G0JKN), GPL-3.0-or-later, https://github.com/nigelfenton/Aether-gate – Vorlage für die FlexRadio-Emulation (Ablauf, Paketaufbau).
-- **AetherSDR**, GPL-3.0, https://github.com/aethersdr/AetherSDR – maßgeblich dafür, welche Befehle gesendet und wie Status und Pakete dekodiert werden; Messkurve der Wasserfallrate.
+- **AetherSDR**, GPL-3.0, https://github.com/aethersdr/AetherSDR – maßgeblich dafür, welche Befehle gesendet und wie Status und Pakete dekodiert werden; Messkurve der Wasserfallrate; Bilder seiner Bedienfelder in `app/aether.png`.
 - **rx888-tools** und **rx888-firmware**, © David Goncalves (W1EUJ) u. a., MIT, https://github.com/ringof – USB-Protokoll des RX888 mk2.
 - **ka9q-radio**, © Phil Karn (KA9Q), GPL-3.0, https://github.com/ka9q/ka9q-radio – Verstärkungskennlinie und Pegelkalibrierung; aus diesem Repository stammt die beiliegende Firmware-Datei.
 - **ExtIO_sddc**, © Oscar Steila (IK1XPV), MIT, https://github.com/ik1xpv/ExtIO_sddc – Ablauf der Aufrufe des Cypress-Treibers unter Windows.

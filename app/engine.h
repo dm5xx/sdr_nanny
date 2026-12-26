@@ -23,6 +23,8 @@ public:
     // One-shot calls of the same program. An empty object and *error on failure.
     QJsonObject describe(QString *error) const;
     QString save(const QJsonObject &changes) const; // the error, or empty
+    QJsonObject updateStep(const QString &step, int limit) const; // -update-run=...; waits, so only "install" from the window's thread
+    QString path() const { return program; }
     void directory(bool fresh); // the receivers on the internet; directoryRead() follows
 
 signals:
@@ -32,7 +34,7 @@ signals:
     void stopped(const QString &error); // empty if it was asked to and ended cleanly
 
 private:
-    QByteArray call(const QString &option, const QByteArray &input, QString *error) const;
+    QByteArray call(const QString &option, const QByteArray &input, QString *error, int limit = 10000) const;
     void send(const QJsonObject &command);
     void readState();
     void readLog();

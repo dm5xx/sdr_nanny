@@ -1,0 +1,805 @@
+v26.12.4
+acc_tx_delay
+acc_tx_enabled
+acc_txreq_enable
+acc_txreq_polarity
+acquired by
+active
+active_high
+active_low
+active_slice
+address
+agc_mode
+agc_off_level
+agc_threshold
+agc_threshold_mode
+all
+altitude
+am_carrier_level
+amplifier
+amplifier set %1 operate=%2
+anf
+anf_adapt_mode
+anf_delay
+anf_isdft_mode
+anf_level
+anf_wlen
+anfl
+anfl_delay
+anfl_filter_size
+anfl_leakage_level
+anfl_level
+anft
+anft_min_db
+anft_tone_db_diff
+ant
+ant_list
+apd
+apd enable=
+apd reset
+apd sampler
+apd sampler tx_ant=%1 sample_port=%2
+apf
+apf_level
+application info
+application registration_invalid
+application user_settings
+atu
+atu bypass
+atu clear
+atu set memories_enabled=
+atu start
+atu_enabled
+audio
+audio stream command not dispatched
+audio_level
+audio_mute
+audio_pan
+auto
+auto_agc_t
+auto_level
+auto_report
+auto_save
+average
+band
+band_name
+band_zoom
+bands
+bandwidth
+bandwidth=
+bcd
+bcd_vbcd
+binaural_rx
+bit
+body
+break_in
+break_in_delay
+bridge
+by the shared limit of %2 detailed warnings per window
+bypass
+bytes=
+cached
+cal_freq
+callsign
+cat
+center
+center=
+chain_mode
+chassis_serial
+chosen=
+client
+client 0x
+client disconnect 0x%1
+client gui
+client ip
+client low_bw_connect
+client set enforce_network_mtu=1 network_mtu=
+client set local_ptt=1
+client set send_reduced_bw_dax=1
+client station
+client udp_register handle=0x%1
+client udpport %1
+client_handle
+client_id
+client_ip
+clock
+code
+codec
+command
+compander
+compander_level
+compression
+configurable
+connected
+create
+current
+cw
+cw %1 %2
+cw break_in
+cw break_in_delay
+cw cwl_enabled
+cw iambic
+cw key immediate %1
+cw mode
+cw pitch
+cw sidetone
+cw swap
+cw synccwx
+cw wpm
+cwl_enabled
+cwx
+cwx clear
+cwx delay %1
+cwx erase %1
+cwx macro send %1
+cwx qsk_enabled %1
+cwx wpm %1
+data_bits
+dax
+dax_channel
+dax_iq
+dax_rx
+dax_tx
+daxiq
+daxiq_available
+daxiq_capacity
+daxiq_channel
+daxiq_rate
+db_import
+db_meta_subset
+delete
+deleted
+depth
+desc
+description
+dexp
+digital
+digl_offset
+digu_offset
+directive
+disabled
+disconnected
+display
+display %1 set %2 %3
+display pan 0x
+display pan remove %1
+display pan rfgain_info %1
+display pan set
+display pan set %1 %2=%3
+display pan set %1 center=%2
+display panafall create
+display panafall create x=100 y=100
+display panafall remove %1
+display panafall set
+display waterfall set
+display waterfall set %1 %2
+diversity
+diversity_child
+diversity_index
+diversity_parent
+down
+dtr_dsr
+duplicate_client_id
+duration
+dvk
+dvk clear id=%1
+dvk download id=%1
+dvk playback_start id=%1
+dvk playback_stop
+dvk preview_start id=%1
+dvk preview_stop
+dvk rec_start id=%1
+dvk rec_stop
+dvk remove id=%1
+dvk upload id=%1
+dvk_recording
+enable
+enabled
+enforce_private_ip_connections
+env
+eq %1 %2
+eq rxsc
+eq txsc
+equalizer_active
+equalizer_reset
+erase
+error
+error_description
+esc
+esc_gain
+esc_phase_shift
+even
+expected=
+expiration
+explicit
+exporting
+ext_present
+external
+failed
+feature
+file download db_package
+file filename %1
+file update
+file upload %1 %2
+filt %1 %2 %3
+filter_hi
+filter_lo
+filter_sharpness
+firmware 4.3 or later is required
+first_name
+fix
+flex
+flow_control
+fm_deviation
+fm_repeater_offset_freq
+fm_tone_mode
+fm_tone_value
+forced
+forward_tcp_port_working
+forward_udp_port_working
+fp
+fps
+freq
+freq_error
+freq_error_ppb
+freq_range
+from channel
+from radio
+front_speaker_mute
+full_duplex_enabled
+gateway
+global
+gnss
+gnss_present
+got
+gps
+gpsdo
+gpsdo_present
+grant_type
+grid
+group
+gui_client_handles
+gui_client_hosts
+gui_client_ips
+gui_client_programs
+gui_client_stations
+handle
+handle=
+headphone_gain
+headphone_mute
+hi
+high_freq
+highest_major_version
+hole_punch_port=
+hwalc_enabled
+iambic
+iambic_mode
+iaru_region
+id
+id=
+id_token
+idle
+idx
+if_freq
+importing
+in_use
+inactive
+index=
+index_letter
+info
+inhibit
+installed_list
+interlock
+interlock acc_tx_delay=
+interlock band
+interlock bandset %1 tune_tx_suppress=%2
+interlock timeout=
+interlock tx1_delay=
+interlock tx2_delay=
+interlock tx3_delay=
+interlock tx_delay=
+invalid
+invalid pan creation reply
+ip
+ipaddr
+iq
+is_valid
+keepalive disable
+keepalive enable
+key
+last_name
+lat
+ldpa
+legacy
+legacy pan creation not dispatched
+level
+license
+licensed_clients
+line_duration
+lineout_gain
+lineout_mute
+list
+lms_anf
+lms_anf_delay
+lms_anf_leakage_level
+lms_anf_level
+lms_anf_taps
+lms_nr
+lms_nr_delay
+lms_nr_leakage_level
+lms_nr_level
+lms_nr_taps
+lo
+lo_error
+local_ptt
+lock
+locked
+log
+lon
+loopa
+loopb
+loss
+lost
+low
+low_freq
+low_latency_digital_modes
+mac
+macro
+manual
+mark
+max_dbm
+max_internal_pa_power
+max_licensed_version
+max_power
+max_power_level
+memories
+memories_enabled
+memory
+memory apply %1
+memory create
+memory remove %1
+memory set %1 %2
+met_in_rx
+meter
+mf_enable
+mic
+mic acc
+mic bias
+mic boost
+mic input
+mic list
+mic_acc
+mic_bias
+mic_boost
+mic_level
+mic_selection
+min_dbm
+mixer front_speaker mute
+mixer headphone gain
+mixer headphone mute
+mixer lineout gain
+mixer lineout mute
+mode
+mode=
+mode_list
+model
+mon_gain_cw
+mon_gain_sb
+mon_pan_cw
+mox
+mute_local_audio_when_remote
+nam
+name
+nat_supports_hole_punch
+navtex
+navtex send tx_ident=%1 subject_indicator=%2
+navtex sent
+nb
+nb_level
+netcw
+netmask
+new_waveform
+nickname
+no
+no lock
+noise_floor
+noise_floor_range
+noise_gate_level
+none
+not lock
+nr
+nr_adapt_mode
+nr_delay
+nr_isdft_mode
+nr_level
+nr_wlen
+nrf
+nrf_level
+nrf_wlen
+nrl
+nrl_delay
+nrl_filter_size
+nrl_leakage_level
+nrl_level
+nrs
+nrs_level
+ntp_sources
+ntp_sources create id=%1 address=%2 directive=%3
+ntp_sources disable id=%1
+ntp_sources enable id=%1
+ntp_sources remove id=%1
+num
+odd
+off
+on
+one_by_three
+openid email given_name family_name profile picture offline_access
+operate
+options
+opus
+order
+ordinal_slice
+original pan request retired
+original teardown pairing retired
+other
+output
+owner
+pan
+panadapter
+panadapter create
+panafall
+parity
+passthrough
+password
+permanent
+ping
+pitch
+play
+playback
+pll_done
+plugged_in
+polarity
+port=
+power
+pre
+preamp
+prefer
+presented=
+preview
+profile
+profile %1 info
+profile autosave %1
+profile cw
+profile global
+profile mic
+profile tx
+program
+ptt
+ptt_delay
+ptt_dependent
+ptt_mic_override
+ptta
+pttb
+public_ip
+public_ip=
+public_tls_port
+public_udp_port
+public_upnp_tls_port
+public_upnp_udp_port
+qsk
+qsk_enabled
+queue
+queuefull
+rade
+radio
+radio callsign
+radio clear_name
+radio connect_ready
+radio filter_sharpness
+radio filter_sharpness %1 auto_level=%2
+radio filter_sharpness %1 level=%2
+radio list
+radio name
+radio oscillator
+radio pll_start
+radio reboot
+radio set %1=%2
+radio set binaural_rx=
+radio set cal_freq=
+radio set enforce_private_ip_connections=
+radio set freq_error_ppb=
+radio set freq_error_ppb=0
+radio set full_duplex_enabled=%1
+radio set low_latency_digital_modes=
+radio set mute_local_audio_when_remote=
+radio set rtty_mark_default=
+radio set tnf_enabled=%1
+radio static_net_params
+radio static_net_params ip=%1 gateway=%2 netmask=%3
+radio static_net_params reset
+radio test_connection
+radio=
+radio_id
+radio_name
+radio_options
+rca_txreq_enable
+rca_txreq_polarity
+reach
+ready
+realm
+reason
+record
+recording
+refresh_token
+region
+released by
+releases
+remote_audio_rx
+remote_audio_tx
+remote_ip
+remote_on_enabled
+remove
+removed
+repeater
+repeater_offset
+repeater_offset_dir
+requested
+reset
+result
+retry armed
+rf_freq
+rfgain
+rfpower
+rit
+rit_freq
+rit_on
+rnn
+rnnoise
+rts_cts
+rtty_mark
+rtty_mark_default
+rtty_shift
+rx
+rx_ant
+rx_ant_list
+rx_filter_high
+rx_filter_low
+rx_gain
+rx_only
+rxant
+sb_monitor
+schema
+scope
+segment_zoom
+selected
+selected_sampler
+sending to
+sent
+sent=
+seq
+serial
+serial_num
+set
+setting
+sha256=
+show_tx_in_waterfall
+sidetone
+single_tone
+slice
+slice %1 %2
+slice 0
+slice auto_tune %1
+slice create pan=%1 freq=%2
+slice list
+slice remove %1
+slice reset %1 dsp_param=%2
+slice set
+slice set %1 %2
+slice set %1 %2=%3
+slice set %1 %2_on=%3 %2_freq=%4
+slice set %1 active=1
+slice set %1 agc_mode=%2
+slice set %1 agc_off_level=%2
+slice set %1 agc_threshold=%2
+slice set %1 agc_threshold_mode=%2
+slice set %1 mode=%2
+slice set %1 rxant=%2
+slice set %1 squelch=%2
+slice set %1 squelch_level=%2
+slice set %1 step=%2
+slice set %1 tx=%2
+slice tune
+slice tune %1 %2
+slice tune %1 %2 autopan=0
+slice waveform_cmd %1 %2
+slices
+software_ver
+source
+source=
+source_rx_ant
+source_slice
+source_tx_ant
+space
+speech_processor_enable
+speech_processor_level
+speed
+speex_nr
+speex_nr_level
+spot
+spot clear
+spot remove %1
+spot trigger %1 pan=%2
+squelch
+squelch_level
+src
+state
+station
+status
+step
+step_list
+stop_bits
+stratum
+stream
+stream create
+stream create netcw
+stream create type=dax_iq daxiq_channel=%1
+stream create type=dax_rx dax_channel=%1
+stream create type=dax_tx
+stream create type=remote_audio_rx compression=%1
+stream create type=remote_audio_tx compression=opus
+stream remove 0x%1
+stream set 0x%1 daxiq_rate=%2
+stream set 0x%1 tx=%2
+sub %1 all
+sub ntp_sources all
+sub pan all
+sub slice all
+sub tx all
+subscription
+swap_paddles
+synccwx
+tci
+tcxo
+tcxo_present
+tgxl autotune handle=%1
+tgxl set handle=%1 bypass=%2
+tgxl set handle=%1 mode=%2
+time
+timecode=
+timeout
+tnf
+tnf create freq=%1
+tnf remove %1
+tnf set %1 depth=%2
+tnf set %1 freq=%2
+tnf set %1 permanent=%2
+tnf set %1 width=%2
+tnf_enabled
+to=
+token=
+tone_mode
+tone_value
+track
+tracked
+trailer=
+transfer
+transmit
+transmit band
+transmit set am_carrier=
+transmit set compander=
+transmit set compander_level=
+transmit set dax=
+transmit set filter_low=%1 filter_high=%2
+transmit set max_power_level=
+transmit set met_in_rx=
+transmit set miclevel=
+transmit set mon=%1
+transmit set mon_gain_cw=
+transmit set mon_gain_sb=%1
+transmit set mon_pan_cw=
+transmit set ptt_mic_override=
+transmit set rfpower=
+transmit set show_tx_in_waterfall=
+transmit set speech_processor_enable=%1
+transmit set speech_processor_level=%1
+transmit set tune_mode=
+transmit set tune_mode=two_tone
+transmit set tunepower=
+transmit set vox_delay=%1
+transmit set vox_enable=%1
+transmit set vox_level=%1
+transmit tune
+transmit tune %1
+transmitting
+triggered
+true
+tune
+tune_mode
+tune_tx_suppress
+tunepower
+tuning
+two_tone
+tx
+tx1_delay
+tx1_enabled
+tx2_delay
+tx2_enabled
+tx3_delay
+tx3_enabled
+tx_allowed
+tx_ant
+tx_ant_list
+tx_audio_stream
+tx_client_handle
+tx_delay
+tx_offset_freq
+tx_pan
+tx_slice
+tx_slice_mode
+txant
+type
+unit
+unknown
+unlicensed
+unlock
+unsaved_changes_
+up
+update
+upnp_supported
+upnp_tcp_port_working
+upnp_udp_port_working
+usb_cable
+usb_cable remove %1
+usb_cable set %1 %2=%3
+usb_cable setbit %1 %2 %3=%4
+usb_cable write %1 base64 %2
+username
+using_mem
+v1
+valid_samplers
+vbcd
+version
+visible
+voice
+vox_delay
+vox_enable
+vox_level
+wan validate handle=%1
+waterfall
+waterfall fallback not dispatched
+waterfall removal not dispatched
+waveform
+waveform %1 %2
+waveform container
+waveform env %1=%2
+waveform env clear
+waveform recreate %1
+waveform restarted
+waveform status
+waveform wfp_status
+waveform_docker_image
+waveform_status
+weighted_average
+wide
+width
+wnb
+wnb_level
+wnb_updating
+wpm
+x_pixels
+xit
+xit_freq
+xit_on
+xmit
+xmit %1
+xmit 0
+xmit 1
+xon_xoff
+xpixels
+xvtr
+xvtr create
+xvtr remove %1
+xvtr set %1 %2=%3
+y_pixels
+yes
+ypixels

@@ -18,7 +18,8 @@ type controls struct {
 	next int
 }
 
-var controlNames = []string{flex.MicLevel, flex.Proc, flex.ProcLevel, flex.Monitor, flex.MonLevel}
+// ControlNames are the controls the transceivers here are asked for.
+var ControlNames = []string{flex.MicLevel, flex.Proc, flex.ProcLevel, flex.Monitor, flex.MonLevel}
 
 func (c *controls) Controls() map[string]int {
 	c.mu.Lock()
@@ -59,7 +60,7 @@ func (c *controls) tick(set func(name string, v int) error, ask func(name string
 	c.mu.Lock()
 	want := c.want
 	c.want = nil
-	name := controlNames[c.next%len(controlNames)]
+	name := ControlNames[c.next%len(ControlNames)]
 	c.next++
 	skip := c.miss[name] >= 3
 	c.mu.Unlock()

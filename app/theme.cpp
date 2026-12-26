@@ -41,6 +41,7 @@ QScrollArea, #page { background: @bg; border: none; }
 #letter { background: @line; border-radius: 8px; font-weight: 600; }
 #card { background: @card; border: 1px solid @line; border-radius: 10px; }
 #rule { background: @line; border: none; max-height: 1px; min-height: 1px; }
+#news { background: @card; border: none; border-bottom: 1px solid @line; }
 #footer { border: none; border-top: 1px solid @line; background: @bg; }
 QPushButton { background: @field; color: @text; border: 2px solid @line; border-radius: 7px; padding: 6px 16px; font-weight: 600; }
 QPushButton:hover { border-color: @muted; }
@@ -58,6 +59,9 @@ QPushButton#tab, QPushButton#chip { background: @card; border: 2px solid @card; 
 QPushButton#tab:hover, QPushButton#chip:hover { color: @text; }
 QPushButton#tab:focus, QPushButton#chip:focus { border-color: @text; }
 QPushButton#chip:checked { border-color: @muted; color: @text; }
+QPushButton#fold { background: transparent; border: 2px solid transparent; text-align: left; padding: 6px 8px; font-size: 15px; }
+QPushButton#fold:hover { background: @field; }
+QPushButton#fold:focus { border-color: @text; }
 QPushButton#round { padding: 0; font-size: 18px; background: @card; border: 1px solid @line; }
 QPushButton#round:hover { border-color: @muted; }
 QPushButton#round:focus { border-color: @text; }

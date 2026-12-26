@@ -169,6 +169,8 @@ type description struct {
 	Defaults, Values        map[string]string
 	Serial, Outputs, Inputs []string
 	Unknown                 []string // lines of the file the program refuses
+	AetherSDR               string   // the release this program was checked against
+	Aether                  []aetherDevice
 }
 
 func defaults() map[string]string {
@@ -182,7 +184,8 @@ func defaults() map[string]string {
 // describe works with a broken configuration, too: the window is there to repair it.
 func describe(conf string, simulate bool) {
 	d := description{Version: build, Conf: conf, Groups: settings.Groups(), Defaults: defaults(), Values: map[string]string{},
-		Serial: serialPorts(), Outputs: sound.Names(), Inputs: sound.InNames()}
+		Serial: serialPorts(), Outputs: sound.Names(), Inputs: sound.InNames(),
+		AetherSDR: flex.AetherVersion, Aether: aetherDevices()}
 	f, err := settings.Load(conf)
 	if err != nil {
 		d.Error = err.Error()

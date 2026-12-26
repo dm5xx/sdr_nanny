@@ -364,3 +364,9 @@ func (r *Source) tick() {
 func (r *Source) Load() (online bool, blocks, lost int64) {
 	return r.online(), r.wb.Blocks.Load(), r.wb.Lost.Load()
 }
+
+// hasNB: the blanker works on samples.
+func (r *Source) hasNB() bool { return r.direct == nil }
+
+// hasRIT: a transceiver's own receiver stays on its dial.
+func (r *Source) hasRIT() bool { return r.direct == nil || r.trx != nil && r.trx.remote }

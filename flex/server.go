@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -21,7 +22,12 @@ import (
 	"time"
 )
 
-const version = "3.3.28.0"
+// The newest firmware of a FLEX-6000 known to AetherSDR, which offers functions by it; the
+// API has a version of its own, sent as the first line of a connection.
+const (
+	version    = "4.3.16.42034"
+	apiVersion = "1.4.0.0"
+)
 
 type Config struct {
 	Name, Callsign, Model, Serial string
@@ -64,6 +70,7 @@ type Server struct {
 	slices   map[int]*slice
 	pans     map[int]*pan
 	nextH    uint32
+	unknown  []string // see strange
 	txBy     *session // who keyed
 	tuned    *tuning  // a TUNE is on the air
 	atuOf    *atuRun  // its antenna tuner is working
@@ -215,7 +222,8 @@ type Info struct {
 	Sources         []SourceInfo
 	TRX             []TRXInfo
 	Clients, Slices []string
-	Detail          []SliceInfo `json:"-"` // Slices for the window, not part of the web API
+	Detail          []SliceInfo `json:"-"`          // Slices for the window, not part of the web API
+	Unknown         []string    `json:",omitempty"` // what AetherSDR asked for and this program does not know
 }
 
 type SliceInfo struct {
@@ -249,7 +257,7 @@ type TRXInfo struct {
 func (s *Server) Info() Info {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	i := Info{Name: s.cfg.Name, Model: s.cfg.Model, Online: s.online()}
+	i := Info{Name: s.cfg.Name, Model: s.cfg.Model, Online: s.online(), Unknown: slices.Clone(s.unknown)}
 	for _, r := range s.sources {
 		lo, hi := r.fe.GainRange()
 		i.Sources = append(i.Sources, SourceInfo{Name: r.Name, State: r.fe.State(), Online: r.online(), Direct: r.direct != nil, Remote: r.trx != nil && r.trx.remote, Gain: r.gain, Lo: lo, Hi: hi,

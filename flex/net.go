@@ -132,7 +132,7 @@ func (s *Server) discoveryText(ip string) string {
 	used := len(s.slices)
 	s.mu.Unlock()
 	return fmt.Sprintf("name=%s nickname=%s model=%s serial=%s version=%s ip=%s port=%d status=Available "+
-		"callsign=%s mf_enable=1 max_slices=%d available_slices=%d max_panadapters=%d available_panadapters=%d bands=%s max_licensed_version=3",
+		"callsign=%s mf_enable=1 max_slices=%d available_slices=%d max_panadapters=%d available_panadapters=%d bands=%s max_licensed_version=4",
 		s.cfg.Name, s.cfg.Name, s.cfg.Model, s.cfg.Serial, version, ip, s.cfg.Port,
 		s.cfg.Callsign, s.cfg.MaxSlices, s.cfg.MaxSlices-used, s.cfg.MaxSlices, s.cfg.MaxSlices, s.bands())
 }

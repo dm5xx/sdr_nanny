@@ -92,7 +92,7 @@ def tone(x, rate=24000):
 
 a = AE(); uid = a.connect()
 print("Verbindungsaufbau")
-check(a.ver.startswith(b"V3."), "Version " + a.ver.decode().strip()); check(len(uid) == 36, "Client-ID " + uid)
+check(a.ver.startswith(b"V1.4."), "Version " + a.ver.decode().strip()); check(len(uid) == 36, "Client-ID " + uid)
 check("model=FLEX-6700R" in a.info, a.info); check(a.slices0 == "", "keine alten Slices")
 pid, wid = a.pan(); P, W = int(pid, 16), int(wid, 16)
 sid = a.cmd(f"slice create pan={pid} freq=14.024400 rxant=ANT1 mode=USB")[1]; S = f"slice {sid}"
@@ -140,7 +140,7 @@ a.cmd(f"slice set {sid} mode=AM"); a.cmd(f"slice tune {sid} 6.070000"); time.sle
 check(abs(float(a.obj[f"display pan {pid}"]["center"]) - 6.07) < 1e-6, "Pan folgt beim Sprung aus dem Bild"); a.clear(); time.sleep(1)
 f0, l = tone(a.audio[rx][::2]); check(abs(f0 - 996) < 6, f"AM-Sender 6,070: Ton {f0:.0f} Hz, Pegel {l:.2f}")
 a.cmd(f"slice tune {sid} 99.0", want=0x50000014); time.sleep(.1); check(a.obj[S]["RF_frequency"] == "6.070000", "Frequenz außerhalb abgelehnt")
-a.cmd(f"slice set {sid} apf=1 step=50"); time.sleep(.1); check(a.obj[S].get("apf") == "1" and a.obj[S]["step"] == "50", "unbekannte Einstellung zurückgemeldet")
+a.cmd(f"slice set {sid} apf=1 step=50 lock=1"); time.sleep(.1); check(a.obj[S].get("apf") == "0" and a.obj[S]["step"] == "50" and a.obj[S]["lock"] == "1", "APF hat hier niemand, der Schalter geht zurück; andere Einstellungen bleiben"); a.cmd(f"slice set {sid} lock=0")
 a.cmd("xmit 1", want=0x50000063); check(a.obj["interlock"].get("state") == "NOT_READY", "Senden abgelehnt")
 print("DAX")
 a.cmd(f"slice set {sid} dax=1"); dx = int(a.cmd("stream create type=dax_rx dax_channel=1")[1], 16); a.clear(); time.sleep(2)

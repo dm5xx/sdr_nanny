@@ -30,6 +30,14 @@ window; `TestWindowKnowsEveryOption` compares it with the flags. Saving restarts
 the engine. `SDR_NANNY_ENGINE` names another engine (tests), `SDR_NANNY_DIRECTORY` a file instead of the lists. Pages Geräte, Weltkarte
 and Einstellungen all change `SettingsPage` (`put`) and share its footer. The map (`worldmap.cpp`) is drawn from `app/world.bin`.
 
+Page AetherSDR (`aetherpage.cpp`): pictures of AetherSDR's panels (`app/aether.png`, places in `aether.json`, made by `tools/aether_shots.py`), marked per
+device from `flex.DeviceMappings` (`flex/aether.go`; static, via `-describe`, no device needed). `TestAetherControls` demands one decision for every
+control in the pictures. A switch no device has goes back to its true value (`lacking`); a key or command never heard of is echoed and shown (`strange`).
+
+Updates (`update/`, `app/updater.cpp`): the engine does the work in one-shot calls (`-update-run=look|fetch|install`): signed manifest (Ed25519), SHA-256,
+unpack to `update/<version>`, try with `-version`. Files are renamed, not overwritten (running programs), old ones stay in `update/old`; `sdr-nanny.conf` is
+never touched. Tried again right before installing (engine `-version`, window `-selftest`). Installed only after the engine has ended cleanly: `await` in `main.go` makes a device that did not confirm receive (`Owed`) an error, the exit code is not 0 then. "dev" builds never update.
+
 ## Runtime model
 
 - The DSP knows only **real** samples. I/Q sources are converted to a real signal with the centre at FS/4;
@@ -85,10 +93,13 @@ and Einstellungen all change `SettingsPage` (`put`) and share its footer. The ma
 `sdr-nanny.conf` next to the exe: read by the engine, written only by `-save` (checked copy, then rename). The window keeps its
 place in the registry (`HKCU\Software\SDR-Nanny`).
 
+Automatic AGC threshold: `noise` in `dsp/receiver.go` tracks the lowest smoothed block peak of 10 to 20 s before the AGC (paused while transmitting,
+`Receiver.Pause`); `slice.tellThreshold` reports it once a second, so the slider in AetherSDR moves. Moving the slider switches to manual.
+
 ## Hardware
 
 RX888 mk2 (USB, WinUSB or CyUSB3, firmware uploaded at every power-up), FTDX10 (USB: CAT on the Enhanced COM port,
-CW on the Standard COM port, USB audio), IC-7300 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
+CW on the Standard COM port, USB audio), IC-7300 / IC-7110 / IC-7610 / IC-7760 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
 IC-7800 (RS-232, no USB audio), RSPduo/RSP1/RSP2pro on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
 Airspy HF+ / Discovery (USB, `airspyhf.dll` + libusb loaded at run time, `airspyhf/`), SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
 

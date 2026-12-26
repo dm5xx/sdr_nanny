@@ -171,3 +171,67 @@ func TestSpectrum(t *testing.T) {
 		}
 	}
 }
+
+// The automatic AGC threshold puts the noise below full level, finds it again on another band, and does not take a
+// steady station or the silence while transmitting for the noise.
+func TestAutoThreshold(t *testing.T) {
+	const sec = AudioRate / aBlock
+	n, p, cal := noise{}, &RxParams{RF: 7.1e6, Mode: "LSB"}, 0.
+	run := func(s int, level func(i int) float64) (k float64) {
+		for i := range s * sec {
+			k = n.add(p, cal, level(i))
+		}
+		return
+	}
+	db := func(k, want float64) {
+		t.Helper()
+		if d := 20 * math.Log10(k/want); math.Abs(d) > 1.5 {
+			t.Errorf("%.1f dB away", d)
+		}
+	}
+	flat := func(v float64) func(int) float64 { return func(int) float64 { return v } }
+	db(run(2, flat(.001)), .0025)
+	speech := func(i int) float64 { // syllables with pauses
+		if i%sec < sec*7/10 {
+			return .5
+		}
+		return .001
+	}
+	db(run(30, speech), .0025)
+	db(run(25, flat(.004)), .01) // the noise has risen
+	run(5, flat(0))
+	db(run(1, flat(.004)), .01) // a gap in the stream
+	run(25, flat(.004))
+	n.add(p, cal, .0001) // the filters run out, then nothing comes
+	n.add(p, cal, 5e-9)
+	db(run(1, flat(.004)), .01)
+	cal = -20 // 20 dB more gain
+	db(run(1, flat(.04)), .1)
+	cal = 0
+	db(run(1, flat(.004)), .01)
+	run(25, flat(.5)) // a carrier; what comes after it is not lost
+	if k := run(2, flat(.004)); k > .015 {
+		t.Errorf("still %.3f after a carrier", k)
+	}
+	run(25, flat(.0005*20))
+	p = &RxParams{RF: 14.1e6, Mode: "LSB"} // the same place in the stream of a tuner
+	db(run(2, flat(.0005)), .00125)        // another band, at once
+
+	rnd := rand.New(rand.NewSource(1))
+	hiss := func(int) float64 { return rnd.NormFloat64() * 20 }
+	q := RxParams{Freq: 7.1e6, Mode: "USB", Lo: 100, Hi: 2900, AGC: "med", AGCT: 100}
+	rms := func(x []float32) float64 {
+		var e float64
+		x = x[len(x)/2:]
+		for _, v := range x {
+			e += float64(v * v)
+		}
+		return 10 * math.Log10(e/float64(len(x)))
+	}
+	loud, _ := audioOf(t, q, 1.5, hiss)
+	q.AGCAuto = true
+	soft, r := audioOf(t, q, 1.5, hiss)
+	if d := rms(loud) - rms(soft); d < 3 || d > 12 || r.AutoAGCT() < 1 || r.AutoAGCT() > 100 {
+		t.Errorf("noise %.1f dB softer, threshold %.0f", d, r.AutoAGCT())
+	}
+}

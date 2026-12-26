@@ -13,6 +13,9 @@
 QString frequency(double hz);             // 14.074,000 kHz
 QString sUnits(double dbm, double hz);    // S9+10
 
+// The table of what AetherSDR's controls do at a device (flex.MappingInfo), its parts in the given order.
+void showMapping(QWidget *to, const QJsonArray &map, const QList<int> &order);
+
 class SourceCard : public Card {
     Q_OBJECT
 public:

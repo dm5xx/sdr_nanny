@@ -1,0 +1,9 @@
+# The folder with the releases of SDR-Nanny: public, because the program fetches them without a login. The rules of the folder
+# above (login) do not apply here: a RewriteEngine line of its own replaces them.
+RewriteEngine On
+Options -Indexes
+<FilesMatch "^manifest\.json(\.sig)?$">
+  <IfModule mod_headers.c>
+    Header always set Cache-Control "no-cache"
+  </IfModule>
+</FilesMatch>

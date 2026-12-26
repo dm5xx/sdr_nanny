@@ -21,13 +21,15 @@ const (
 // RxParams is everything the operator can set on a slice. Immutable once handed
 // to SetParams.
 type RxParams struct {
-	Freq     float64 // carrier, Hz
+	Freq     float64 // carrier in the stream, Hz
+	RF       float64 // the same at the antenna: only tells one band from another
 	Mode     string
 	Lo, Hi   float64 // filter edges relative to the carrier, Hz
 	Pitch    float64 // CW
 	Mark     float64 // RTTY
 	AGC      string  // off, slow, med, fast
 	AGCT     float64 // 0..100
+	AGCAuto  bool    // the threshold follows the noise; AGCT until that is known
 	AGCOff   float64 // 0..100
 	Squelch  bool
 	SqLevel  float64 // 0..100
@@ -76,6 +78,9 @@ type Receiver struct {
 	lms    *lms
 	audio  []float32
 	ahead  []float32 // the block the AGC has measured but not yet played
+	noise  noise
+	auto   atomic.Uint64 // the threshold in use while AGCAuto, float64 bits; 0 = not known yet
+	Pause  *atomic.Bool  // while true, what comes in says nothing about the noise; may be nil
 
 	direct     bool // fed by Audio
 	dbm, shift float64
@@ -323,6 +328,75 @@ func (r *Receiver) demod(p *RxParams, x []complex64) bool {
 	return false
 }
 
+// noise finds the level between the signals: the lowest of the last 10 to 20 seconds.
+type noise struct {
+	rf, cal   float64
+	mode      string
+	skip, n   int
+	smooth    float64
+	wait      [noiseWait]float64 // the newest levels: they count once no gap has followed
+	waiting   int
+	now, last float64
+	knee      float64 // follows slowly, 0 = not known yet
+}
+
+const (
+	noiseSkip  = 20                      // blocks until filters and smoothing have settled
+	noiseWait  = 48                      // blocks; before a gap shows as silence, filters and the AM detector run out for up to 0.45 s
+	noiseSpan  = 10 * AudioRate / aBlock // blocks
+	noiseAbove = 2.5                     // the threshold is 8 dB above the noise, which is thus heard that much softer
+	noiseNone  = 1e-8                    // less is a gap; RealUp makes some 1e-9 of nothing
+)
+
+func (n *noise) restart() { n.skip, n.smooth, n.waiting = noiseSkip, 0, 0 }
+
+func (n *noise) add(p *RxParams, cal, pk float64) float64 {
+	if n.mode != p.Mode || math.Abs(n.rf-p.RF) > 50e3 { // another band has another noise
+		*n = noise{rf: p.RF, cal: cal, mode: p.Mode, now: math.Inf(1), last: math.Inf(1)}
+		n.restart()
+	}
+	if cal != n.cal { // the gain was changed: the same noise has another level here
+		n.knee *= math.Pow(10, (n.cal-cal)/20)
+		n.cal, n.n, n.now, n.last = cal, 0, math.Inf(1), math.Inf(1)
+		n.restart()
+	}
+	if pk < noiseNone {
+		n.restart()
+		return n.knee
+	}
+	if n.smooth == 0 {
+		n.smooth = pk
+	}
+	n.smooth += (pk - n.smooth) * .25 // settles in a pause between words
+	if n.skip > 0 {
+		n.skip--
+		return n.knee
+	}
+	i := n.waiting % noiseWait
+	old := n.wait[i]
+	n.wait[i] = n.smooth
+	if n.waiting++; n.waiting <= noiseWait {
+		return n.knee
+	}
+	n.now = min(n.now, old)
+	want := noiseAbove * min(n.now, n.last)
+	if n.n++; n.n >= noiseSpan {
+		n.n, n.last, n.now = 0, n.now, old
+	}
+	switch {
+	case n.knee == 0:
+		n.knee = want
+	case want < n.knee: // a steady signal has ended, a weak answer may follow
+		n.knee += (want - n.knee) * .1
+	default:
+		n.knee += (want - n.knee) * .02
+	}
+	return n.knee
+}
+
+// AutoAGCT is the threshold that AGCAuto has found, in the scale of AGCT; 0 = none yet.
+func (r *Receiver) AutoAGCT() float64 { return math.Float64frombits(r.auto.Load()) }
+
 func (r *Receiver) agc(p *RxParams) {
 	cal := math.Float64frombits(r.calDB.Load())
 	if p.AGC == "off" {
@@ -352,6 +426,15 @@ func (r *Receiver) agc(p *RxParams) {
 	var pk float64
 	for _, v := range r.audio {
 		pk = max(pk, float64(abs32(v)))
+	}
+	if r.Pause != nil && r.Pause.Load() {
+		r.noise.restart()
+	} else if k := r.noise.add(p, cal, pk); k > 0 && p.AGCAuto {
+		t := min(max(-60-cal-20*math.Log10(k), 1), 100)
+		r.auto.Store(math.Float64bits(t))
+	}
+	if t := r.AutoAGCT(); p.AGCAuto && t > 0 {
+		knee = math.Pow(10, (-60-t-cal)/20)
 	}
 	if r.ahead == nil {
 		r.ahead = make([]float32, aBlock)

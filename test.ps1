@@ -32,7 +32,7 @@ if (-not $SkipApp) {
         if ($LASTEXITCODE -ne 0) { return }
         # Three parts at the same time; each test has its own port and configuration.
         # Two at a time: each one simulates a whole RX888, that is about three cores.
-        $parts = @("formats", "transmitterCard", "percentIsASlider", "looksLikeCaesar", "changingThePageLeavesTheSliders", "antennaNames", "ownAddresses", "receivesAndSetsGain", "showsSlices", "switchesDevices", "choosesOnTheMap"), @("savesAndRestarts", "repairsABadConfiguration", "closesWhileStopped", "tellsWhenTheEngineFailsToEnd", "asksBeforeLosingChanges")
+        $parts = @("formats", "transmitterCard", "percentIsASlider", "looksLikeCaesar", "changingThePageLeavesTheSliders", "antennaNames", "ownAddresses", "receivesAndSetsGain", "showsSlices", "switchesDevices", "choosesOnTheMap", "marksWhatDoesNotWork"), @("savesAndRestarts", "repairsABadConfiguration", "closesWhileStopped", "tellsWhenTheEngineFailsToEnd", "doesNotInstallAfterABadEnd", "doesNotInstallAfterACrash", "asksBeforeLosingChanges", "tellsAboutANewAether")
         $runs = for ($i = 0; $i -lt 2; $i++) {
             Start-Process app\build\test_app.exe -ArgumentList ($parts[$i] + "-o", "app\build\test$i.txt,txt") -PassThru -NoNewWindow
         }

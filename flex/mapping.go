@@ -2,6 +2,7 @@ package flex
 
 import (
 	"maps"
+	"slices"
 )
 
 // A FlexRadio has controls that another radio has under another name, has in
@@ -35,12 +36,6 @@ var mapped = []struct {
 }{{MicLevel, "mic_level", 0}, {Proc, Proc, 0}, {ProcLevel, ProcLevel, 0}, {Monitor, "sb_monitor", 0}, {MonLevel, MonLevel, 0},
 	{FilterLow, "lo", 0}, {FilterHigh, "hi", 10000}}
 
-// MappingInfo tells in the window what a control of AetherSDR does at a transmitter.
-type MappingInfo struct {
-	Control, Effect string
-	Where           int // 0 works in AetherSDR, 1 is on the card in the window, 2 has no function here
-}
-
 // controls are the true values for one client; the caller holds Server.mu. pc: it
 // uses the computer's microphone. AetherSDR then works its level itself and shows
 // its own value, though it sends miclevel as well: applying that would count twice.
@@ -64,63 +59,6 @@ func (t *TRX) control(pc bool, name string, v int) bool {
 	return true
 }
 
-func (t *TRX) mappings() (l []MappingInfo) {
-	have := t.controls(false)
-	effect := func(name string) string {
-		if r, ok := t.rig.(Mapper); ok {
-			return r.Effect(name)
-		}
-		return ""
-	}
-	add := func(control string, works bool, e string) {
-		where := 2
-		if works {
-			where = 0
-		}
-		l = append(l, MappingInfo{control, e, where})
-	}
-	try := func(control, name, e string) {
-		if _, ok := have[name]; ok {
-			add(control, true, e)
-		} else {
-			add(control, false, "hat dieses Gerät nicht oder wird nicht abgefragt")
-		}
-	}
-	add("RF Power", true, "Leistungseinstellung des Geräts")
-	if t.mic != nil {
-		e := "Pegel des Mikrofons am PC, regelt AetherSDR selbst"
-		if _, ok := have[MicLevel]; ok {
-			e += "; mit der Auswahl MIC die Mikrofonverstärkung am Gerät"
-		}
-		add("Mic Level", true, e)
-		add("DAX", true, "Ton aus WSJT-X und anderen Programmen")
-	} else {
-		try("Mic Level", MicLevel, effect(MicLevel))
-	}
-	try("PROC", Proc, effect(Proc))
-	try("MON", Monitor, effect(Monitor))
-	try("TX-Filter", FilterLow, effect(FilterLow))
-	add("CW Speed, Pitch, Delay", true, "Tastgeber von SDR-Nanny")
-	add("TUNE", true, "Träger mit der Tune Power, höchstens 15 s; in CW mit der Taste, sonst als Ton über den Audioweg")
-	if _, ok := t.rig.(AutoTuner); ok {
-		add("ATU", true, "startet den Tuner im Gerät; ob er eine Anpassung gefunden hat, zeigt nur das Gerät")
-	} else {
-		add("ATU", false, "das Gerät hat keinen Tuner")
-	}
-	add("VOX", false, "mit Absicht aus: Das Gerät würde ohne Zeitgrenze und Frequenzprüfung senden")
-	add("DEXP, AM Carrier", false, "gibt es am Gerät nicht als Fernsteuerbefehl")
-	add("Mic Boost, Bias, ACC", false, "Schalter der Mikrofonbuchse eines Flex")
-	add("TX-Equalizer", false, "bitte am Gerät einstellen, falls vorhanden")
-	if _, ok := t.rig.(Wattmeter); ok {
-		add("SWR- und Leistungsanzeige", true, "Messwerte des Geräts")
-	} else {
-		add("SWR- und Leistungsanzeige", false, "bitte am Gerät ablesen")
-	}
-	if t.levelled() {
-		l = append(l, MappingInfo{"Audio-Pegel", "Ton zum Gerät, vor allem für Digimodes: so weit zurücknehmen, dass die ALC nicht anspricht", 1})
-	}
-	if _, ok := t.rig.(Driver); ok {
-		l = append(l, MappingInfo{"Drive", "Aussteuerung des Signals, bei Digimodes unabhängig vom Pegel aus WSJT-X", 1})
-	}
-	return
+func (t *TRX) mappings() []MappingInfo {
+	return TransmitMappings(Offer{Rig: t.rig, Controls: slices.Collect(maps.Keys(t.controls(false))), Mic: t.mic != nil})
 }

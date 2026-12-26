@@ -33,6 +33,7 @@ type Field struct {
 // Group is one device or topic.
 type Group struct {
 	Title, Note string
+	Maker       string // groups the devices in the window; those of one maker follow each other
 	Switch      string // the option that switches the device on; empty: not a device
 	Connection  string // the option that used to do so, and still does without a switch
 	Fields      []Field
@@ -54,7 +55,7 @@ const txNote = "Vor dem ersten Senden: Empfänger sicher von der Antenne trennen
 // Groups lists everything the window can set.
 func Groups() []Group {
 	g := []Group{
-		{Title: "RX888", Switch: "rx888", Note: "RX888 mk2 an USB 3: die ganze Kurzwelle auf einmal.", Fields: []Field{
+		{Title: "RX888", Maker: "RX888", Switch: "rx888", Note: "RX888 mk2 an USB 3: die ganze Kurzwelle auf einmal.", Fields: []Field{
 			{Key: "rx888-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-30 bis 34 oder auto. Im Betrieb stellst du sie in der Übersicht."},
 			{Key: "rx888-6m", Label: "Empfang bis 60 MHz", Kind: Switch, Help: "Doppelte Abtastrate und doppelte Rechenlast."},
 			{Key: "rx888-trim", Label: "Pegelkorrektur", Unit: "dB", Help: "Verschiebt S-Meter und Panadapter."},
@@ -63,7 +64,7 @@ func Groups() []Group {
 			{Key: "rx888-bias", Label: "Fernspeisung (Bias-T)", Kind: Switch, Help: "Legt Gleichspannung auf den HF-Eingang. Nur einschalten, wenn dort eine aktive Antenne hängt."},
 			{Key: "rx888-firmware", Label: "Andere Firmware-Datei", Help: "Leer: die eingebaute."},
 		}},
-		{Title: "SDRplay", Switch: "sdrplay-on", Connection: "sdrplay", Note: "RSPduo, RSP1 oder RSP2/RSP2pro am HF-Abgriff des FTDX10. Braucht die SDRplay-API 3.15.", Fields: []Field{
+		{Title: "SDRplay", Maker: "SDRplay", Switch: "sdrplay-on", Connection: "sdrplay", Note: "RSPduo, RSP1 oder RSP2/RSP2pro am HF-Abgriff des FTDX10. Braucht die SDRplay-API 3.15.", Fields: []Field{
 			{Key: "sdrplay", Label: "Gerät", Kind: Text, Options: opts("|automatisch", "duo|RSPduo", "rsp1|RSP1", "rsp2|RSP2 / RSP2pro"), Help: "Oder die Seriennummer."},
 			{Key: "sdrplay-ant", Label: "Eingang (RSPduo, RSP2)", Kind: Choice, Options: opts("A|A (50 Ohm)", "B|B (50 Ohm)", "HiZ|HiZ")},
 			{Key: "sdrplay-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-40 bis 40 oder auto."},
@@ -72,7 +73,7 @@ func Groups() []Group {
 		}},
 	}
 	for _, m := range airspyhf.Models {
-		g = append(g, Group{Title: m.Name, Switch: m.Key, Note: "An USB, 9 kHz bis 31 MHz, 660 kHz davon auf einmal. Noch nie an einem echten Gerät erprobt.", Fields: []Field{
+		g = append(g, Group{Title: m.Name, Maker: "Airspy", Switch: m.Key, Note: "An USB, 9 kHz bis 31 MHz, 660 kHz davon auf einmal. Noch nie an einem echten Gerät erprobt.", Fields: []Field{
 			{Key: m.Key + "-serial", Label: "Seriennummer", Help: "Nur nötig, wenn mehrere angesteckt sind. Leer: das Modell entscheidet."},
 			{Key: m.Key + "-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-48 bis 6 in Schritten von 6 oder auto. Über 0 mit Vorverstärker."},
 			{Key: m.Key + "-trim", Label: "Pegelkorrektur", Unit: "dB", Help: "Verschiebt S-Meter und Panadapter."},
@@ -80,7 +81,7 @@ func Groups() []Group {
 		}})
 	}
 	g = append(g, []Group{
-		{Title: "FTDX10", Switch: "ftdx10-on", Connection: "ftdx10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{
+		{Title: "FTDX10", Maker: "Yaesu", Switch: "ftdx10-on", Connection: "ftdx10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{
 			{Key: "ftdx10", Label: "CAT-Schnittstelle", Kind: Serial, Help: "Der „Enhanced COM Port“ aus dem Geräte-Manager."},
 			{Key: "ftdx10-cat-rate", Label: "CAT-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "115200"), Help: "Wie im Menü des FTDX10."},
 			{Key: "ftdx10-tx", Label: "Senden erlauben", Kind: Switch, Transmit: true, Help: "Aus: Das Gerät folgt nur."},
@@ -89,7 +90,7 @@ func Groups() []Group {
 			{Key: "ftdx10-audio-gain", Label: "Pegel des Sende-Audios", Unit: "dB"},
 			{Key: "ftdx10-cw", Label: "CW-Tastung", Kind: Serial, Help: "Der „Standard COM Port“ aus dem Geräte-Manager."},
 		}},
-		{Title: "SunSDR2 PRO", Switch: "sunsdr-on", Connection: "sunsdr", Note: "Im Netzwerk, ExpertSDR muss geschlossen sein. " + txNote, Fields: []Field{
+		{Title: "SunSDR2 PRO", Maker: "Expert Electronics", Switch: "sunsdr-on", Connection: "sunsdr", Note: "Im Netzwerk, ExpertSDR muss geschlossen sein. " + txNote, Fields: []Field{
 			{Key: "sunsdr", Label: "Gerät", Kind: Text, Options: opts("|automatisch suchen"), Help: "Oder die IP-Adresse des Geräts."},
 			{Key: "sunsdr-port", Label: "Port für Befehle", Help: "UDP, ab Werk 50001. Nur ändern, wenn er am Gerät geändert ist."},
 			{Key: "sunsdr-data-port", Label: "Port für Daten", Help: "UDP, ab Werk 50002."},
@@ -112,7 +113,7 @@ func Groups() []Group {
 		if m.HasUSBKey {
 			cw = append(cw, opts("DTR|DTR der CI-V-Schnittstelle", "RTS|RTS der CI-V-Schnittstelle")...)
 		}
-		g = append(g, Group{Title: m.Name, Switch: k + "-on", Connection: k, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: []Field{
+		g = append(g, Group{Title: m.Name, Maker: "Icom", Switch: k + "-on", Connection: k, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: []Field{
 			{Key: k, Label: "CI-V-Schnittstelle", Kind: Serial},
 			{Key: k + "-rate", Label: "CI-V-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "57600", "115200"), Help: "Wie im Gerätemenü."},
 			{Key: k + "-addr", Label: "CI-V-Adresse", Help: "Hexadezimal. Leer: die Adresse ab Werk."},
@@ -135,6 +136,8 @@ func Groups() []Group {
 		{Key: "ip", Label: "Nur diese eigene IP-Adresse", Help: "Leer: alle Netzwerke."},
 		{Key: "port", Label: "TCP-Port für AetherSDR"},
 		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port, über die ein echtes FlexRadio den RX888 mitbenutzt."},
+		{Key: "update", Label: "Neue Fassungen von SDR-Nanny", Kind: Choice, Options: opts("auto|laden und einspielen", "melden|nur melden", "aus|nicht suchen"),
+			Help: "Eingespielt wird nur, wenn AetherSDR nicht verbunden ist, oder beim Beenden. Deine Einstellungen bleiben."},
 		{Key: "workers", Label: "Rechen-Threads", Help: "0: automatisch."},
 	}})
 }

@@ -113,21 +113,18 @@ TRXCard::TRXCard(const QJsonObject &t) : Card(tr("Sender %1").arg(t["Name"].toSt
     connect(audio, &Level::moved, this, &TRXCard::audioMoved);
 }
 
-void TRXCard::showMap(const QJsonArray &map) {
-    if (map == shown)
-        return;
-    shown = map;
-    qDeleteAll(mapped->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
-    delete mapped->layout();
-    auto g = new QGridLayout(mapped);
+void showMapping(QWidget *to, const QJsonArray &map, const QList<int> &order) {
+    qDeleteAll(to->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
+    delete to->layout();
+    auto g = new QGridLayout(to);
     g->setContentsMargins(0, 4, 0, 0);
     g->setHorizontalSpacing(14);
     g->setVerticalSpacing(6);
     g->setColumnStretch(1, 1);
-    const struct { QString title; Pill::Kind kind; } parts[] = {
-        {tr("In AetherSDR bedienen"), Pill::Good}, {tr("Hier auf der Karte"), Pill::Warning}, {tr("Ohne Funktion"), Pill::Neutral}};
+    const struct { QString title; Pill::Kind kind; } parts[] = {{QObject::tr("In AetherSDR bedienen"), Pill::Good}, {QObject::tr("Auf der Karte in der Übersicht"), Pill::Warning},
+        {QObject::tr("Ohne Funktion"), Pill::Bad}, {QObject::tr("Sache des anderen Geräts"), Pill::Neutral}};
     int row = 0;
-    for (int where = 0; where < 3; where++) {
+    for (const int where : order) {
         bool first = true;
         for (const auto &x : map) {
             const auto m = x.toObject();
@@ -140,6 +137,13 @@ void TRXCard::showMap(const QJsonArray &map) {
             g->addWidget(label(m["Effect"].toString(), "small", true), row++, 1);
         }
     }
+}
+
+void TRXCard::showMap(const QJsonArray &map) {
+    if (map == shown)
+        return;
+    shown = map;
+    showMapping(mapped, map, {0, 1, 2});
 }
 
 void TRXCard::show(const QJsonObject &t) {

@@ -4,7 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
-static constexpr int stopLimit = 10000; // ms; the program itself gives the radios 5 s
+static constexpr int stopLimit = 12000; // ms; the program itself gives the radios 8.5 s
 static constexpr int lookupTime = 60000; // ms; it gives the internet 40 s
 
 Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move(a)) {
@@ -119,12 +119,12 @@ void Engine::directory(bool fresh) {
     lookupLimit.start();
 }
 
-QByteArray Engine::call(const QString &option, const QByteArray &input, QString *error) const {
+QByteArray Engine::call(const QString &option, const QByteArray &input, QString *error, int limit) const {
     QProcess p;
     p.start(program, QStringList{option} + args);
     p.write(input);
     p.closeWriteChannel();
-    if (!p.waitForFinished(10000) || p.exitCode() != 0) {
+    if (!p.waitForFinished(limit) || p.exitCode() != 0) {
         *error = tr("%1 antwortet nicht: %2 %3").arg(program, p.errorString(), QString::fromUtf8(p.readAllStandardError()).trimmed());
         return {};
     }
@@ -135,6 +135,14 @@ QJsonObject Engine::describe(QString *error) const {
     const auto o = QJsonDocument::fromJson(call("-describe", {}, error)).object();
     if (!o["Error"].toString().isEmpty())
         *error = o["Error"].toString();
+    return o;
+}
+
+QJsonObject Engine::updateStep(const QString &step, int limit) const {
+    QString error;
+    auto o = QJsonDocument::fromJson(call("-update-run=" + step, {}, &error, limit)).object();
+    if (!error.isEmpty())
+        o["Error"] = error;
     return o;
 }
 

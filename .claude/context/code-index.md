@@ -2,6 +2,10 @@
 
 `internal/xiph/` (vendored Opus decoder) is left out. `_test.go` files are only listed. The window in `app/` (C++) has one class per file.
 
+### aether.go
+- types: aetherDevice
+- funcs: aetherDevices, runUpdate
+
 ### app.go
 - types: appCommand, appState, lossyWriter, description
 - funcs: serveApp, newLossyWriter, defaults, describe, saveChanges, checkConfig
@@ -19,8 +23,8 @@
 
 ### main.go
 Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so AetherSDR can use it
-- types: hw, program
-- funcs: main, define, parseGain, watchLoad, clean, confPath, readConfig, fatal, runBench
+- types: hw, program, device
+- funcs: main, define, await, parseGain, watchLoad, clean, confPath, readConfig, fatal, runBench
 - hw: NetGain, FullScaleDBm, GainRange
 
 ### ports_other.go
@@ -92,9 +96,10 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 - RealUp: Run
 
 ### dsp/receiver.go
-- types: RxParams, Receiver, lms
+- types: RxParams, Receiver, noise, lms
 - funcs: NewReceiver, limit, newLMS, abs32, kaiser, bessel
-- Receiver: SetParams, SMeter, process, blank, setFilter, block, demod, agc, squelch
+- Receiver: SetParams, SMeter, process, blank, setFilter, block, demod, AutoAGCT, agc, squelch
+- noise: restart, add
 - lms: run
 
 ### dsp/spectrum.go
@@ -113,6 +118,12 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 
 ### firmware/firmware.go
 Package firmware carries the FX3 firmware image that is uploaded to the RX888 at every power-up
+
+### flex/aether.go
+- types: MappingInfo, Reception, Offer, lack
+- funcs: ReceiveMappings, TransmitMappings, DeviceMappings
+- Offer: has
+- Server: strange
 
 ### flex/cw.go
 - types: cwEdge, cwChar, keyer
@@ -133,7 +144,7 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - halfBand: step
 
 ### flex/mapping.go
-- types: Mapper, MappingInfo
+- types: Mapper
 - TRX: controls, control, mappings
 
 ### flex/net.go
@@ -168,8 +179,8 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 
 ### flex/session.go
 - types: session, daxStream, slice
-- funcs: kv, num, hexID, b2i, safe, firstOf, extras
-- slice: letter, owner, setMode, setFilter, tune, tuneRx, use, apply, report, defineMeter, audio
+- funcs: kv, num, hexID, b2i, safe, firstOf, extras, threshold
+- slice: letter, owner, setMode, setFilter, tune, tuneRx, use, apply, tellThreshold, report, defineMeter, audio
 - session: freeLetter, send, status, command, client, transmit, txStream, interlock, radio, subscribe, mySlices, findPan, display, sliceArg, slice, activate, meterLoop, stream, clockSource, mixOut
 - Server: serve, dropSlice, removeSlice, audioTick
 - pan: setCenter, setSpan, report
@@ -182,7 +193,7 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 
 ### flex/source.go
 - types: Source, Inputs
-- Source: antenna, names, connect, online, Sink, SetOnline, maxHz, baseHz, lo, rel, span, follow, window, view, SetGain, updateCal, calDB, EnableAutoGain, StartGain, UserGain, tick, Load
+- Source: antenna, names, connect, online, Sink, SetOnline, maxHz, baseHz, lo, rel, span, follow, window, view, SetGain, updateCal, calDB, EnableAutoGain, StartGain, UserGain, tick, Load, hasNB, hasRIT
 - Server: AddSource, tellAntennas, firstOnline, source, pick, pickFor, antennas
 
 ### flex/trx.go
@@ -234,13 +245,13 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 Package rig drives a transceiver that follows the transmit slice.
 - types: FTDX10, keyLine
 - funcs: ask, dial
-- FTDX10: kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, check, Online, Dial, State, Run, inPlace, session
+- FTDX10: kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, check, Online, Dial, State, Run, unkey, Owed, inPlace, session
 
 ### rig/icom.go
 - types: IcomModel, civMode, guard, civPort, Icom
 - funcs: sameMode, guards, hasData
 - guard: ask
-- Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, bus, unkey, poll, setMode, inPlace, session
+- Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, Owed, quiet, bus, unkey, poll, setMode, inPlace, session
 
 ### rig/scope.go
 - types: IcomRX, scopeRun
@@ -360,7 +371,7 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 ### sunsdr/radio.go
 - types: Radio, reading, link, beat
 - funcs: New, front, parseMeter, driveByte
-- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Output, report, output, Transmitted, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
+- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Output, report, output, Transmitted, Write, Reset, Run, lastWord, find, session, unkey, Owed, sum, settle, receive, transmit
 - link: do, tune
 
 ### sunsdr/record.go
@@ -382,6 +393,12 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - funcs: unhex, initSequence, config, command, u32, freq, probe, wakeUp, i24, putI24, iqHeader
 
+### update/update.go
+Package update looks for a newer release on the web server, checks its signature and puts it in place of the running one
+- types: Manifest, Client
+- funcs: New, Released, Newer, Package, unpack, extract, btoi
+- Client: work, get, small, Latest, staged, Ready, Fetch, note, download, Install
+
 ## Tests
 - app_test.go
 - airspyhf/airspyhf_test.go
@@ -394,6 +411,7 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - dsp/ownspec_test.go
 - dsp/receiver_test.go
 - dsp/stretch_test.go
+- flex/aether_test.go
 - flex/direct_test.go
 - flex/live_test.go
 - flex/owrx_test.go
@@ -415,3 +433,4 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - sunsdr/output_test.go
 - sunsdr/reorder_test.go
 - sunsdr/sunsdr_test.go
+- update/update_test.go
