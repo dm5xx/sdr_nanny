@@ -35,6 +35,10 @@ type Source struct {
 	autoMax  float64
 
 	use, show, off, least float64 // see Tuner.Window
+
+	kiwi    kiwiState
+	guests  map[*guest]bool // listeners of the Web-888 side, guarded by Server.mu
+	webPort atomic.Int32    // where that is, 0 = nowhere
 }
 
 // Inputs is a front end with several antenna sockets, of which one is in use.
@@ -74,7 +78,7 @@ func (s *Server) AddSource(name string, fs, trim float64, fe FrontEnd, workers i
 	if workers <= 0 {
 		workers = min(max(runtime.NumCPU()-1, 1), 4)
 	}
-	r := &Source{Name: name, FS: fs, Trim: trim, s: s, fe: fe, autoMax: 20, wb: dsp.NewWideband(workers)}
+	r := &Source{Name: name, FS: fs, Trim: trim, s: s, fe: fe, autoMax: 20, wb: dsp.NewWideband(workers), guests: map[*guest]bool{}}
 	r.wide = &wideHub{r: r}
 	r.wb.Tick = func(n int64) { s.audioTick(r, float64(n)*dsp.Hop/r.FS*dsp.AudioRate) }
 	r.inputs, _ = fe.(Inputs)
@@ -266,6 +270,9 @@ func (r *Source) window(lo float64) {
 			l.tuneRx()
 		}
 	}
+	for g := range r.guests {
+		g.tune(r)
+	}
 }
 
 // view moves the window for a panadapter centred on hz, as far as that leaves
@@ -282,6 +289,11 @@ func (r *Source) view(hz, span float64) {
 				return
 			}
 			break // the view has left the window altogether: it wins
+		}
+	}
+	for g := range r.guests {
+		if d < r.show && math.Abs(g.p.Freq-r.lo()) < r.show && math.Abs(g.p.Freq-lo) > r.use {
+			return
 		}
 	}
 	r.window(lo)

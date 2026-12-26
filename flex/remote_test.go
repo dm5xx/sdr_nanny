@@ -193,7 +193,7 @@ func TestRemote(t *testing.T) {
 	if f.visits.Load() != 0 {
 		t.Fatal("belegt einen Platz, obwohl niemand zuhört")
 	}
-	if s.firstOnline() != wide || s.txAntennas(nil) != noTX || s.hf() != wide {
+	if s.firstOnline() != wide || s.txAntennas(nil) != noTX {
 		t.Fatal("der ferne Empfänger drängt sich vor")
 	}
 

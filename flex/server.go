@@ -86,7 +86,6 @@ type Server struct {
 	listeners map[*session]bool
 	sent      int // audio samples per client so far, for the tests
 	udp       *net.UDPConn
-	kiwi      kiwiState
 }
 
 func New(cfg Config) *Server {
@@ -245,6 +244,7 @@ type SourceInfo struct {
 	AutoGain     bool
 	PeakDBFS     float64
 	Blocks, Lost int64
+	WebPort      int // where it can be reached as a Web-888, 0 = nowhere
 }
 
 type TRXInfo struct {
@@ -266,7 +266,7 @@ func (s *Server) Info() Info {
 	for _, r := range s.sources {
 		lo, hi := r.fe.GainRange()
 		i.Sources = append(i.Sources, SourceInfo{Name: r.Name, State: r.fe.State(), Online: r.online(), Direct: r.direct != nil, Remote: r.trx != nil && r.trx.remote, Gain: r.gain, Lo: lo, Hi: hi,
-			AutoGain: r.autoGain, PeakDBFS: math.Float64frombits(r.peak.Load()), Blocks: r.wb.Blocks.Load(), Lost: r.wb.Lost.Load()})
+			AutoGain: r.autoGain, PeakDBFS: math.Float64frombits(r.peak.Load()), Blocks: r.wb.Blocks.Load(), Lost: r.wb.Lost.Load(), WebPort: int(r.webPort.Load())})
 	}
 	for _, t := range s.trxs {
 		o := TRXInfo{Name: t.Name, State: t.rig.State(), Online: t.up, TX: t.TX, Drive: -1, Locked: t.lockText(), Hints: t.rig.Hints()}
@@ -294,8 +294,10 @@ func (s *Server) Info() Info {
 		i.Clients = append(i.Clients, strings.TrimSpace(x.peer.String()+" "+x.program))
 	}
 	sort.Strings(i.Clients)
-	_, k := s.kiwi.users()
-	i.Clients = append(i.Clients, k...)
+	for _, r := range s.sources {
+		_, k := r.kiwi.users()
+		i.Clients = append(i.Clients, k...)
+	}
 	for k := 0; k < 64; k++ {
 		if l := s.slices[k]; l != nil {
 			t := ""

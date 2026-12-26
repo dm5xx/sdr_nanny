@@ -31,6 +31,11 @@ static QHBoxLayout *pair(const QString &name, QLabel *value) {
 SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {
     top->addWidget(online = new Pill);
     box->addWidget(state = label({}, "small", true));
+    auto h = new QHBoxLayout;
+    h->addWidget(web = label({}, "small", true), 1);
+    h->addWidget(webHint = new Hint(tr("Ist AetherSDR mit einem echten FlexRadio verbunden, kommt dieser Empfänger so dazu: in AetherSDR einen Empfänger „Web-888“ mit der IP-Adresse dieses Rechners "
+                                       "und diesem Port eintragen und im Slice als RX-Antenne wählen. Gesendet wird dann mit dem Flex.")), 0, Qt::AlignTop);
+    box->addLayout(h);
     controls = new QWidget;
     auto v = new QVBoxLayout(controls);
     v->setContentsMargins(0, 4, 0, 0);
@@ -39,7 +44,7 @@ SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {
     v->addWidget(level = new Bar);
     v->addWidget(over = label(tr("Der Wandler übersteuert. Verstärkung verringern."), "error", true));
     v->addLayout(pair(tr("Verworfene Daten"), loss = label(QStringLiteral("–"), "small")));
-    auto h = new QHBoxLayout;
+    h = new QHBoxLayout;
     h->addWidget(gainText = label({}, "strong"));
     h->addWidget(new Hint(tr("Verstärkung vor dem Wandler, für alle Slices dieses Empfängers. Derselbe Wert wie „RF Gain“ in AetherSDR. "
                              "Die Automatik hält den Spitzenpegel in einem günstigen Bereich.")));
@@ -73,6 +78,10 @@ void SourceCard::show(const QJsonObject &s) {
     if (direct)
         text += s["Remote"].toBool() ? tr("\nEin Platz dort wird nur beim Zuhören belegt.") : tr("\nVerstärkung am Gerät einstellen.");
     state->setText(text);
+    const int port = s["WebPort"].toInt();
+    web->setText(tr("Am echten FlexRadio: Web-888, Port %1").arg(port));
+    web->setVisible(port);
+    webHint->setVisible(port);
     controls->setVisible(!direct);
     const double db = s["PeakDBFS"].toDouble();
     peak->setText(on ? QStringLiteral("%1 dBFS").arg(std::lround(db)) : QStringLiteral("–"));
@@ -101,7 +110,7 @@ TRXCard::TRXCard(const QJsonObject &t) : Card(tr("Sender %1").arg(t["Name"].toSt
         "Bei Digimodes gleicht das Programm den Pegel aus WSJT-X und AetherSDR von selbst aus, dort zählt nur dieser Regler. In AetherSDR gibt es ihn nicht. "
         "Die Leistung stellst du dort mit „RF Power“. Der Startwert steht in den Einstellungen."), "%", 0, 100));
     box->addWidget(audio = new Level(tr("Audio-Pegel"), tr("Pegel des Tons auf dem Weg zum Gerät, für Digimodes und PC-Mikrofon. Bei Digimodes so weit zurücknehmen, dass die ALC am Gerät nicht anspricht. "
-        "In AetherSDR gibt es diesen Regler nicht. Der Startwert steht in den Einstellungen."), "dB", -40, 20));
+        "In AetherSDR gibt es diesen Regler nicht. „Einpegeln“ sucht ihn, hier regelst du von Hand nach, mit den Pfeiltasten in Schritten von 0,1 dB. Der Wert wird gespeichert."), "dB", -400, 200, true));
     box->addWidget(hints = label({}, "warn", true));
     more = new QPushButton(tr("Zuordnung der Regler"));
     more->setCheckable(true);
@@ -110,7 +119,16 @@ TRXCard::TRXCard(const QJsonObject &t) : Card(tr("Sender %1").arg(t["Name"].toSt
     mapped->hide();
     connect(more, &QPushButton::toggled, mapped, &QWidget::setVisible);
     connect(drive, &Level::moved, this, &TRXCard::driveMoved);
-    connect(audio, &Level::moved, this, &TRXCard::audioMoved);
+    settled = new QTimer(this);
+    settled->setSingleShot(true);
+    settled->setInterval(1000);
+    connect(audio, &Level::moved, this, [this](int tenths) {
+        problem.clear();
+        byHand = tenths; // the slider itself follows a measurement started meanwhile
+        settled->start();
+        emit audioMoved(tenths / 10.);
+    });
+    connect(settled, &QTimer::timeout, this, [this] { emit levelled(byHand / 10.); });
     box->insertWidget(box->indexOf(state), lockText = label({}, "warn", true));
     box->insertWidget(box->indexOf(state), unlockButton = new QPushButton(tr("Senden wieder freigeben")), 0, Qt::AlignLeft);
     unlockButton->setObjectName("unlock");
@@ -179,21 +197,25 @@ void TRXCard::show(const QJsonObject &t) {
     QStringList h;
     for (const auto &x : t["Hints"].toArray())
         h << "⚠  " + x.toString();
+    if (!problem.isEmpty())
+        h << "⚠  " + problem;
     say(hints, h.join('\n'));
     drive->setVisible(ready && t["Drive"].toInt(-1) >= 0);
     drive->show(t["Drive"].toInt());
     audio->setVisible(t["Audio"].isDouble());
-    audio->show(int(std::lround(t["Audio"].toDouble())));
+    audio->show(int(std::lround(t["Audio"].toDouble() * 10)));
     const auto level = t["Level"].toObject();
     levelRow->setVisible(!level.isEmpty());
     levelling = level["Busy"].toBool();
     levelButton->setText(levelling ? tr("Abbrechen") : tr("Einpegeln"));
-    levelText->setText(level["Text"].toString() + problem);
+    levelText->setText(level["Text"].toString());
     const int before = levels, done = level["Done"].toInt();
     if (!level.isEmpty()) // it is missing while the radio is away
         levels = done;
-    if (!level.isEmpty() && before >= 0 && done > before)
+    if (!level.isEmpty() && before >= 0 && done > before) {
+        settled->stop();
         emit levelled(level["DB"].toDouble());
+    }
     const auto locked = t["Locked"].toString();
     say(lockText, locked.isEmpty() ? locked : "⚠  " + locked);
     unlockButton->setVisible(!locked.isEmpty());
@@ -203,8 +225,20 @@ void TRXCard::show(const QJsonObject &t) {
     mapped->setVisible(!map.isEmpty() && more->isChecked());
 }
 
+void TRXCard::flush() {
+    if (!settled->isActive())
+        return;
+    settled->stop();
+    emit levelled(byHand / 10.);
+}
+
+void Overview::flush() {
+    for (auto card : trxCards)
+        card->flush();
+}
+
 void TRXCard::notKept(const QString &error) {
-    problem = tr(" – gilt nur bis zum Neustart, Speichern ging nicht: %1").arg(error);
+    problem = tr("Der Audio-Pegel gilt nur bis zum Neustart, Speichern ging nicht: %1").arg(error);
 }
 
 void Overview::notKept(const QString &name, const QString &error) {
@@ -266,6 +300,7 @@ Overview::Overview() {
 
 void Overview::clear(const QString &error, const QString &fix) {
     noticeFix->setText(fix);
+    flush();
     qDeleteAll(sources);
     sources.clear();
     showTRX({});
@@ -310,7 +345,7 @@ void Overview::showTRX(const QJsonArray &trx) {
         if (!card) {
             trxBox->addWidget(card = new TRXCard(t));
             connect(card, &TRXCard::driveMoved, this, [this, name](int percent) { emit drive(name, percent); });
-            connect(card, &TRXCard::audioMoved, this, [this, name](int db) { emit audio(name, db); });
+            connect(card, &TRXCard::audioMoved, this, [this, name](double db) { emit audio(name, db); });
             connect(card, &TRXCard::unlockWanted, this, [this, name] { emit unlock(name); });
             connect(card, &TRXCard::levelWanted, this, [this, name](bool on) { emit level(name, on); });
             connect(card, &TRXCard::levelled, this, [this, name](double db) { emit levelled(name, db); });

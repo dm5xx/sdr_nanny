@@ -25,13 +25,13 @@ Das Fenster startet den Funkteil `sdr-nanny-engine.exe` unsichtbar mit und beend
 
 **Updates:** SDR-Nanny sucht kurz nach dem Start und dann alle 6 Stunden auf https://dm5xx.hamradioland.de/sdr-nanny/ nach einer neuen Fassung, prüft ihre Unterschrift und spielt sie ein: wenn eine Minute lang kein Programm verbunden war, oder beim Beenden. Es startet dann neu, deine `sdr-nanny.conf` bleibt unverändert. Unter „Einstellungen → Allgemein“ lässt sich das auf „nur melden“ oder „nicht suchen“ stellen (`update = auto`, `melden` oder `aus`). Die vorige Fassung liegt bis zum nächsten Update im Ordner `update\old`.
 
-Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VPN: Das Protokoll kennt kein Passwort, die Ports dürfen nicht offen im Internet stehen. Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073.
+Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VPN: Das Protokoll kennt kein Passwort, die Ports dürfen nicht offen im Internet stehen. Ports: TCP 4992, UDP 4991 bis 4993, TCP 8070 bis 8073.
 
 **RX888:** an eine USB-3-Buchse. Läuft er schon mit HDSDR oder SDR Console über den Cypress-Treiber, ist nichts zu tun. Meldet die Übersicht einen fehlenden Treiber: [Zadig](https://zadig.akeo.ie/) starten, „Options → List All Devices“, das Gerät mit der USB-ID **04B4 00F3** wählen, Treiber WinUSB installieren; danach dasselbe für die neue ID **04B4 00F1**. Unbedingt auf die ID achten: Zadig ersetzt den Treiber des gewählten Geräts.
 
 **Airspy HF+ und HF+ Discovery** (noch nie an einem echten Gerät erprobt): einschalten und anstecken. SDR# und andere Programme müssen geschlossen sein. Das Fenster von 660 kHz folgt Slice und Panadapter; Slices außerhalb sind so lange stumm. VHF wird nicht benutzt. Die Pegel sind nicht geeicht (`discovery-trim`). Stecken mehrere, gehört die Seriennummer dazu (`discovery-serial`).
 
-**SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A, RSP1B, RSP2 und RSP2pro, immer einer davon. Den Eingang von RSPduo und RSP2 wählt `sdrplay-ant` (A, B oder HiZ). Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
+**SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A, RSP1B, RSP2, RSP2pro, RSPdx und RSPdx-R2, immer einer davon; am RSPdx heißen die Eingänge A, B und C. Den Eingang von RSPduo und RSP2 wählt `sdrplay-ant` (A, B oder HiZ). Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
 
 **SunSDR2 PRO, Antennen und Frequenz:** Die beiden Kurzwellenbuchsen erscheinen in AetherSDR als Antennen `SUNSDR-1` und `SUNSDR-2`; umgeschaltet wird immer das ganze Gerät, also für alle Slices. Gesendet wird immer über die Buchse aus `sunsdr-ant`, die beim Start auch für den Empfang gilt. Liegen alle Sender um denselben Anteil daneben, mit `sunsdr-ppm` ausgleichen: Erscheint ein Sender auf 9,600 MHz um 100 Hz zu hoch, sind das 100 / 9,6 = 10,4 ppm, einzutragen als `-10.4`.
 
@@ -45,7 +45,7 @@ Nach `ftdx10-tx = true` und dem Neustart geht:
 
 - **SSB, AM, FM:** mit dem Mikrofon am PC, auch aus der Ferne (`ftdx10-audio`).
 - **Digimodes:** unter Windows über den TCI-Server von AetherSDR (Port 50001). In WSJT-X (Improved oder ab 3.x) als Rig „Expert Electronics (TCI)“ wählen und TCI-Audio einschalten. Audio, Frequenz und PTT laufen darüber, Soundkarten sind nicht einzustellen. `ftdx10-audio` muss auch dafür gesetzt sein.
-- **Einpegeln (FTDX10):** RF Power einstellen, „Pwr“ in WSJT-X aufdrehen, in der Übersicht von SDR-Nanny „Einpegeln“ drücken und dann in WSJT-X „Tune“ einschalten. Das Programm sucht in höchstens 15 Sekunden den Audio-Pegel mit der vollen Leistung und merkt ihn sich. Spricht vorher die ALC an, bleibt es darunter. Es sendet nie von selbst; bei zu hohem SWR beendet es die Sendung.
+- **Einpegeln (FTDX10):** RF Power einstellen, „Pwr“ in WSJT-X aufdrehen, in der Übersicht von SDR-Nanny „Einpegeln“ drücken und dann in WSJT-X „Tune“ einschalten. Das Programm sucht in höchstens 15 Sekunden den Audio-Pegel mit der vollen Leistung und merkt ihn sich. Spricht vorher die ALC an, bleibt es darunter. Es sendet nie von selbst; bei zu hohem SWR beendet es die Sendung. Du kannst es beliebig oft wiederholen. Mit dem Regler „Audio-Pegel“ darüber regelst du von Hand nach (Pfeiltasten: 0,1 dB), auch dieser Wert wird gespeichert.
 - **SWR-Schutz (FTDX10, SunSDR):** Liegt das SWR länger als etwa eine halbe Sekunde über `swr-limit` (ab Werk 3), beendet das Programm die Sendung und sperrt das Senden, bis du es in der Übersicht mit „Senden wieder freigeben“ erlaubst. Der Antennentuner darf auch gesperrt abstimmen. 0 schaltet den Schutz aus. Er ersetzt nicht die Schutzschaltung des Geräts; wer am Gerät selbst sendet, den unterbricht er nicht.
 - **CW:** Text und Makros aus AetherSDR oder eine Taste am PC (`ftdx10-cw`).
 
@@ -132,7 +132,7 @@ Der Sender folgt Frequenz und Betriebsart des Slices. Beim Senden ist der Ton st
 
 ## Mit anderen Empfängern mischen
 
-- **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners, Port 8073). Darüber kommt nur der RX888, mit 12 kHz Audio-Abtastrate.
+- **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners), dann im Slice als RX-Antenne wählen. Jeder reine Empfänger hat seinen Port: RX888 8073, SDRplay 8072, Airspy HF+ 8071, Discovery 8070; er steht auch in der Übersicht. Gesendet wird mit dem Flex, AetherSDR schaltet den Empfänger dabei stumm. Den Eingang des Empfängers schützt das nicht. Der Ton hat 12 kHz Abtastrate. SDRplay und Airspy sehen nur einen Ausschnitt (beim Airspy 660 kHz): Er folgt dem Slice, den du zuletzt abgestimmt hast; Slices außerhalb sind still und der Rest des Wasserfalls leer.
 - **OpenWebRX:** auf der Weltkarte wählen oder `openwebrx = http://adresse:port` eintragen und in AetherSDR als „Web-888“ mit der IP dieses Rechners hinzufügen; der Empfänger erscheint als Web-888 auf Port 8074. Er deckt nur das Band ab, das sein Betreiber eingestellt hat.
 
 Das Fenster ist immer dunkel; die Seiten stehen oben in der Kopfzeile.

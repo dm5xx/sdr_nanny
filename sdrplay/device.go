@@ -22,14 +22,26 @@ const (
 	hwRSP1A  = 255
 	hwRSP2   = 2 // also the RSP2pro
 	hwRSPduo = 3
+	hwRSPdx  = 4
 	hwRSP1B  = 6
+	hwRSPdx2 = 7
 )
 
-var models = map[byte]string{hwRSP1: "RSP1", hwRSP1A: "RSP1A", hwRSPduo: "RSPduo", hwRSP1B: "RSP1B", hwRSP2: "RSP2", 4: "RSPdx", 7: "RSPdx-R2"}
+var models = map[byte]string{hwRSP1: "RSP1", hwRSP1A: "RSP1A", hwRSPduo: "RSPduo", hwRSP1B: "RSP1B", hwRSP2: "RSP2", hwRSPdx: "RSPdx", hwRSPdx2: "RSPdx-R2"}
 
-// lnaTable is the attenuation of each LNA state below 60 MHz, in dB (API specification 3.15, chapter 5).
-func lnaTable(hw byte, hiZ bool) []int {
+// lnaTable is the attenuation of each LNA state at hz, below 60 MHz, in dB (API specification 3.15, chapter 5).
+func lnaTable(hw byte, hiZ bool, hz float64) []int {
 	switch {
+	case hw == hwRSPdx || hw == hwRSPdx2:
+		switch {
+		case hz < 12e6:
+			return []int{0, 3, 6, 9, 12, 15, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60}
+		case hz < 50e6:
+			return []int{0, 3, 6, 9, 12, 15, 18, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60}
+		}
+		return []int{0, 3, 6, 9, 12, 20, 23, 26, 29, 32, 35, 38, 44, 47, 50, 53, 56, 59, 62, 65, 68, 71, 74, 77, 80}
+	case hw == hwRSP1B && hz >= 50e6:
+		return []int{0, 6, 12, 18, 20, 26, 32, 38, 57, 62}
 	case hw == hwRSP1:
 		return []int{0, 24, 19, 43}
 	case hiZ:
@@ -65,7 +77,8 @@ type found struct {
 
 type setup struct {
 	tuner   int  // 1 = A, 2 = B
-	portB   bool // RSP2: one tuner with two sockets
+	portB   bool // RSP2 and RSPdx: one tuner with several sockets
+	portC   bool // RSPdx
 	hiZ     bool
 	freq    float64
 	ppm     float64
@@ -82,16 +95,16 @@ type api interface {
 	Close() // stops and releases everything; always called
 }
 
-// Device is one RSP. Want chooses it: auto, duo, rsp1, rsp2 or a serial number.
+// Device is one RSP. Want chooses it: auto, duo, rsp1, rsp2, dx or a serial number.
 type Device struct {
-	Want, Ant string // Ant: A, B or HiZ (RSPduo and RSP2)
+	Want, Ant string // Ant: A, B, HiZ (RSPduo and RSP2) or C (RSPdx)
 	PPM       float64
 
 	mu    sync.Mutex
 	state string
 	freq  float64
-	gain  int // slider value: 60 minus the total gain reduction
-	lna   []int
+	gain  int   // slider value: 60 minus the total gain reduction
+	lna   []int // the table in use
 	net   atomic.Uint64
 	wake  chan struct{}
 	last  atomic.Int64 // when samples last arrived, unix ms
@@ -100,11 +113,11 @@ type Device struct {
 
 func New(want, ant string, ppm float64) (*Device, error) {
 	d := &Device{Want: strings.ToLower(want), Ant: strings.ToLower(ant), PPM: ppm, freq: 14.35e6, gain: 10,
-		lna: lnaTable(hwRSPduo, false), wake: make(chan struct{}, 1), open: openAPI, state: "nicht verbunden"}
+		lna: lnaTable(hwRSPduo, false, 14.35e6), wake: make(chan struct{}, 1), open: openAPI, state: "nicht verbunden"}
 	switch d.Ant {
-	case "a", "b", "hiz":
+	case "a", "b", "c", "hiz":
 	default:
-		return nil, fmt.Errorf("sdrplay-ant = %q: möglich sind A, B und HiZ", ant)
+		return nil, fmt.Errorf("sdrplay-ant = %q: möglich sind A, B, C und HiZ", ant)
 	}
 	return d, nil
 }
@@ -167,14 +180,14 @@ func (d *Device) pick(l []found) (found, error) {
 		names = append(names, models[f.hw]+" "+f.serial)
 		m := strings.ToLower(models[f.hw])
 		ok := d.Want == "auto" || strings.EqualFold(d.Want, f.serial) || d.Want == m ||
-			d.Want == "duo" && f.hw == hwRSPduo || d.Want == "rsp2pro" && f.hw == hwRSP2 || d.Want == "rsp1" && (f.hw == hwRSP1A || f.hw == hwRSP1B)
+			d.Want == "duo" && f.hw == hwRSPduo || d.Want == "rsp2pro" && f.hw == hwRSP2 || d.Want == "dx" && (f.hw == hwRSPdx || f.hw == hwRSPdx2) || d.Want == "rsp1" && (f.hw == hwRSP1A || f.hw == hwRSP1B)
 		if !ok {
 			continue
 		}
 		switch f.hw {
-		case hwRSP1, hwRSP1A, hwRSP1B, hwRSP2, hwRSPduo:
+		case hwRSP1, hwRSP1A, hwRSP1B, hwRSP2, hwRSPduo, hwRSPdx, hwRSPdx2:
 		default:
-			unfit = cmp.Or(unfit, fmt.Errorf("%s wird nicht unterstützt (nur RSP1, RSP1A, RSP1B, RSP2, RSP2pro, RSPduo)", models[f.hw]))
+			unfit = cmp.Or(unfit, fmt.Errorf("SDRplay-Gerät mit der Kennung %d ist unbekannt", f.hw))
 			continue
 		}
 		if !f.free {
@@ -226,7 +239,16 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 		return err
 	}
 	s := setup{tuner: 1, ppm: d.PPM}
+	dx := f.hw == hwRSPdx || f.hw == hwRSPdx2
+	switch {
+	case dx && d.Ant == "hiz":
+		return fmt.Errorf("%s hat keinen Hi-Z-Eingang: bitte A, B oder C wählen", models[f.hw])
+	case d.Ant == "c" && (f.hw == hwRSPduo || f.hw == hwRSP2):
+		return fmt.Errorf("%s hat keinen Eingang C: bitte A, B oder HiZ wählen", models[f.hw])
+	}
 	switch f.hw {
+	case hwRSPdx, hwRSPdx2:
+		s.portB, s.portC = d.Ant == "b", d.Ant == "c"
 	case hwRSPduo:
 		s.hiZ = d.Ant == "hiz"
 		if d.Ant == "b" {
@@ -236,8 +258,8 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 		s.hiZ, s.portB = d.Ant == "hiz", d.Ant == "b"
 	}
 	d.mu.Lock()
-	d.lna = lnaTable(f.hw, s.hiZ)
 	s.freq = d.freq
+	d.lna = lnaTable(f.hw, s.hiZ, s.freq)
 	gain := d.gain
 	s.lna, s.gr = split(60-gain, d.lna)
 	d.mu.Unlock()
@@ -265,8 +287,8 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 	switch f.hw {
 	case hwRSPduo:
 		ant = map[string]string{"a": ", Tuner A 50 Ω", "b": ", Tuner B 50 Ω", "hiz": ", Hi-Z-Eingang"}[d.Ant]
-	case hwRSP2:
-		ant = map[string]string{"a": ", Eingang A", "b": ", Eingang B", "hiz": ", Hi-Z-Eingang"}[d.Ant]
+	case hwRSP2, hwRSPdx, hwRSPdx2:
+		ant = map[string]string{"a": ", Eingang A", "b": ", Eingang B", "c": ", Eingang C", "hiz": ", Hi-Z-Eingang"}[d.Ant]
 	}
 	d.say("%s %s verbunden%s", models[f.hw], f.serial, ant)
 	onState(true)
@@ -290,6 +312,26 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 		d.mu.Lock()
 		wf, wg, lna := d.freq, d.gain, d.lna
 		d.mu.Unlock()
+		level := func(lna []int) bool {
+			st, gr := split(60-wg, lna)
+			if err := a.Gain(st, gr); err != nil {
+				log.Printf("[sdrplay] Verstärkung: %v", err)
+				return false
+			}
+			d.mu.Lock()
+			d.lna = lna
+			d.mu.Unlock()
+			gain = wg
+			return true
+		}
+		// Another band can have other LNA states. A state has to exist on both sides of the change.
+		next := lnaTable(f.hw, s.hiZ, wf)
+		if len(next) < len(lna) {
+			if !level(next) {
+				continue
+			}
+			lna = next
+		}
 		if wf != freq {
 			if err := a.Freq(wf); err != nil {
 				log.Printf("[sdrplay] Abstimmen: %v", err)
@@ -297,13 +339,11 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 				freq = wf
 			}
 		}
-		if wg != gain {
-			st, gr := split(60-wg, lna)
-			if err := a.Gain(st, gr); err != nil {
-				log.Printf("[sdrplay] Verstärkung: %v", err)
-			} else {
-				gain = wg
-			}
+		if freq != wf { // still on the old band
+			next = lna
+		}
+		if wg != gain || len(next) != len(lna) {
+			level(next)
 		}
 	}
 }

@@ -7,6 +7,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
+#include <QTimer>
 
 #include "widgets.h"
 
@@ -28,6 +29,8 @@ signals:
 
 private:
     Pill *online;
+    QLabel *web; // for AetherSDR on a real FlexRadio
+    Hint *webHint;
     QLabel *state, *peak, *over, *loss, *gainText;
     QWidget *controls;
     Bar *level;
@@ -42,20 +45,23 @@ class TRXCard : public Card {
 public:
     explicit TRXCard(const QJsonObject &trx);
     void show(const QJsonObject &trx);
-    void notKept(const QString &error); // the level found could not be saved
+    void notKept(const QString &error); // the audio level could not be saved
+    void flush(); // hands over a level that waits to be saved
 
 signals:
     void driveMoved(int percent);
-    void audioMoved(int db);
+    void audioMoved(double db);
     void levelWanted(bool on);
     void unlockWanted();
-    void levelled(double db); // found by measuring
+    void levelled(double db); // found by measuring or set by hand: to be saved
 
 private:
     void showMap(const QJsonArray &map);
     Pill *allowed;
     QLabel *state, *mic, *hints;
     Level *drive, *audio;
+    QTimer *settled; // the hand has left the audio level
+    int byHand = 0;  // tenths of a dB
     QLabel *lockText;
     QPushButton *unlockButton;
     QWidget *levelRow;
@@ -75,13 +81,14 @@ public:
     Overview();
     void show(const QJsonObject &info, const QJsonArray &slices);
     void notKept(const QString &name, const QString &error);
+    void flush();
     void clear(const QString &error, const QString &fix = {}); // the engine does not run; fix: what repair() opens
 
 signals:
     void gain(const QString &name, double db);
     void autoGain(const QString &name);
     void drive(const QString &name, int percent);
-    void audio(const QString &name, int db);
+    void audio(const QString &name, double db);
     void level(const QString &name, bool on);
     void unlock(const QString &name);
     void levelled(const QString &name, double db);

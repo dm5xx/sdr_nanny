@@ -112,10 +112,14 @@ MainWindow::MainWindow(const QStringList &args) : engine(args), updater(engine.p
     connect(overview, &Overview::unlock, &engine, &Engine::unlock);
     connect(overview, &Overview::levelled, this, [this](const QString &name, double db) { // kept for the next start; this engine has it already
         const auto key = name.toLower() + "-audio-gain", value = QString::number(db);
-        if (const auto error = engine.save({{key, value}}); error.isEmpty())
-            settings->keep(key, value);
-        else
-            overview->notKept(name, error);
+        engine.saveLater({{key, value}});
+    });
+    connect(&engine, &Engine::saved, this, [this](const QJsonObject &changes, const QString &error) {
+        for (auto i = changes.begin(); i != changes.end(); ++i)
+            if (error.isEmpty())
+                settings->keep(i.key(), i.value().toString());
+            else
+                overview->notKept(i.key().section('-', 0, 0).toUpper(), error);
     });
     connect(overview, &Overview::repair, this, [this] { open(settings->anyDevice() ? Settings : Devices); });
     connect(devices, &DevicesPage::configure, this, [this](const QString &title) {
@@ -152,6 +156,8 @@ MainWindow::MainWindow(const QStringList &args) : engine(args), updater(engine.p
     connect(qApp, &QGuiApplication::commitDataRequest, this, [this](QSessionManager &) {
         sessionEnds = true;
         engine.stopAndWait();
+        overview->flush();
+        engine.settle();
     }, Qt::DirectConnection);
 
     connect(&updater, &Updater::changed, this, &MainWindow::showNews);
@@ -213,6 +219,8 @@ void MainWindow::finish(After what) {
     if (after == Quit)
         return;
     after = what;
+    overview->flush();
+    engine.settle(); // the next engine reads the file
     settings->setBusy(true);
     state->set(what == Quit ? tr("Wird beendet …") : what == Install ? tr("Update …") : tr("Startet neu …"), Pill::Warning);
     if (engine.running())
@@ -349,6 +357,8 @@ bool MainWindow::install() {
 }
 
 void MainWindow::save() {
+    overview->flush();
+    engine.settle();
     QString error;
     const auto file = engine.describe(&error); // an error in it is what saving may repair
     if (file["Groups"].toArray().isEmpty()) {

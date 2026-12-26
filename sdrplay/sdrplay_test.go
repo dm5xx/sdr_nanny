@@ -2,6 +2,7 @@ package sdrplay
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/cmplx"
 	"strings"
@@ -48,7 +49,8 @@ func TestReal(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
-	for _, l := range [][]int{lnaTable(hwRSP1, false), lnaTable(hwRSPduo, false), lnaTable(hwRSPduo, true), lnaTable(hwRSP2, false), lnaTable(hwRSP2, true)} {
+	for _, l := range [][]int{lnaTable(hwRSP1, false, 7e6), lnaTable(hwRSPduo, false, 7e6), lnaTable(hwRSPduo, true, 7e6), lnaTable(hwRSP2, false, 7e6), lnaTable(hwRSP2, true, 7e6),
+		lnaTable(hwRSP1B, false, 50.3e6), lnaTable(hwRSPdx, false, 7e6), lnaTable(hwRSPdx, false, 14e6), lnaTable(hwRSPdx2, false, 50.3e6)} {
 		for total := 20; total <= 59+l[len(l)-1]; total++ {
 			s, g := split(total, l)
 			if g < 20 || g > 59 || abs(l[s]+g-total) > 5 {
@@ -63,6 +65,7 @@ type fake struct {
 	list   []found
 	freq   []float64
 	gains  int
+	order  []string // what Freq and Gain were asked for
 	closed bool
 	refuse int
 	set    setup
@@ -93,11 +96,18 @@ func (f *fake) Freq(hz float64) error {
 		return errors.New("beschäftigt")
 	}
 	f.freq = append(f.freq, hz)
+	f.order = append(f.order, fmt.Sprintf("%.0f MHz", hz/1e6))
 	return nil
 }
-func (f *fake) Gain(int, int) error { f.mu.Lock(); f.gains++; f.mu.Unlock(); return nil }
-func (f *fake) Ack()                {}
-func (f *fake) Close()              { close(f.quit); f.closed = true }
+func (f *fake) Gain(st, gr int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gains++
+	f.order = append(f.order, fmt.Sprintf("%d/%d", st, gr))
+	return nil
+}
+func (f *fake) Ack()   {}
+func (f *fake) Close() { close(f.quit); f.closed = true }
 
 func TestDevice(t *testing.T) {
 	f := &fake{list: []found{{hwRSP1A, "1111", true, 0}, {hwRSPduo, "2222", true, 1}}, quit: make(chan struct{}), refuse: 1}
@@ -130,7 +140,7 @@ func TestDevice(t *testing.T) {
 		}
 	}
 	d.Want = "auto" // the first ones cannot be used: take the next
-	if g, err := d.pick([]found{{4, "4", true, 0}, {hwRSP1, "1", false, 1}, {hwRSP2, "2", true, 2}}); err != nil || g.serial != "2" {
+	if g, err := d.pick([]found{{99, "4", true, 0}, {hwRSP1, "1", false, 1}, {hwRSP2, "2", true, 2}}); err != nil || g.serial != "2" {
 		t.Errorf("%+v %v", g, err)
 	}
 	if _, err := d.pick([]found{{hwRSP1, "1", false, 0}}); err == nil || !strings.Contains(err.Error(), "belegt") {
@@ -140,6 +150,35 @@ func TestDevice(t *testing.T) {
 		d.Want = want
 		if _, err := d.pick(f.list); (err == nil) != ok {
 			t.Errorf("%s: %v", want, err)
+		}
+	}
+}
+
+// TestBands: the LNA states of an RSPdx depend on the band, and the driver never leaves one set that the band lacks.
+func TestBands(t *testing.T) {
+	f := &fake{list: []found{{hwRSPdx2, "7", true, 0}}, quit: make(chan struct{})}
+	d, _ := New("dx", "C", 0)
+	d.open = func() (api, error) { return f, nil }
+	d.SetCenter(7.35e6)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { d.Run(func([]int16) {}, func(bool) {}, stop); close(done) }()
+	step := func(f func()) { f(); time.Sleep(100 * time.Millisecond) }
+	step(func() {})
+	step(func() { d.SetCenter(3.75e6) })  // the same table: no change of gain
+	step(func() { d.SetCenter(50.35e6) }) // more states: first the band
+	step(func() { d.SetCenter(14.35e6) }) // fewer: first the gain
+	step(func() { d.SetGain(-40) })
+	close(stop)
+	<-done
+	if !f.set.portC || f.set.portB || f.set.hiZ || strings.Join(f.order, " ") != "4 MHz 50 MHz 3/41 3/41 14 MHz 19/40" {
+		t.Errorf("%+v %q", f.set, f.order)
+	}
+	for hw, ant := range map[byte]string{hwRSPdx: "HiZ", hwRSP2: "C", hwRSPduo: "C"} {
+		f := &fake{list: []found{{hw, "1", true, 0}}, quit: make(chan struct{})}
+		d, _ := New("auto", ant, 0)
+		d.open = func() (api, error) { return f, nil }
+		if err := d.session(nil, nil, nil); err == nil || !strings.Contains(err.Error(), "Eingang") {
+			t.Errorf("%s an %s: %v", ant, models[hw], err)
 		}
 	}
 }

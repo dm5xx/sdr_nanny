@@ -41,6 +41,12 @@ const (
 	rx2Antenna = 116
 	rx2Notch   = 120
 
+	devDxHDR     = 52 // rspDxParams, in the device parameters
+	devDxBiasT   = 53
+	devDxAntenna = 56
+	devDxNotch   = 60
+	devDxDAB     = 61
+
 	updGr     = 0x00008000
 	updFrf    = 0x00020000
 	updAMPort = 0x10000000
@@ -217,7 +223,7 @@ func (a *winAPI) Start(f found, s setup, data func(i, q []int16), event func(boo
 	*(*int32)(unsafe.Add(rx, rxMinGR)) = 20
 	*(*float64)(unsafe.Add(rx, rxRF)) = s.freq
 	*(*int32)(unsafe.Add(rx, rxAGC)) = 0
-	setInput(rx, f.hw, s)
+	setInput(dev, rx, f.hw, s)
 	active.Store(&sinks{data, event})
 	cb := [3]uintptr{streamCB, idleCB, eventCB}
 	if err := a.call("Init", a.handle(), uintptr(unsafe.Pointer(&cb)), 0); err != nil {
@@ -231,12 +237,23 @@ func (a *winAPI) Start(f found, s setup, data func(i, q []int16), event func(boo
 }
 
 // setInput chooses the socket. AM port 2 is the 50 ohm side, 1 is Hi-Z.
-func setInput(rx unsafe.Pointer, hw byte, s setup) {
+func setInput(dev, rx unsafe.Pointer, hw byte, s setup) {
 	port := int32(0)
 	if s.hiZ {
 		port = 1
 	}
 	switch hw {
+	case hwRSPdx, hwRSPdx2:
+		ant := int32(0) // ANTENNA_A
+		if s.portB {
+			ant = 1
+		} else if s.portC {
+			ant = 2
+		}
+		*(*int32)(unsafe.Add(dev, devDxAntenna)) = ant
+		for _, o := range []int{devDxHDR, devDxBiasT, devDxNotch, devDxDAB} { // HDR sees less than 2 MHz; the rest as for the RSP2
+			*(*byte)(unsafe.Add(dev, o)) = 0
+		}
 	case hwRSPduo:
 		*(*int32)(unsafe.Add(rx, rxAMPort)) = port
 	case hwRSP2:

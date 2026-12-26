@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <QCoreApplication>
+#include <utility>
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -29,6 +30,14 @@ Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move
         if (e == QProcess::FailedToStart)
             emit directoryRead({{"Error", tr("%1 lässt sich nicht starten: %2").arg(program, lookup.errorString())}});
     });
+    connect(&keeper, &QProcess::finished, this, [this] { kept(true); });
+    connect(&keeper, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            kept(false);
+    });
+    keeperLimit.setSingleShot(true);
+    keeperLimit.setInterval(10000);
+    connect(&keeperLimit, &QTimer::timeout, &keeper, &QProcess::kill);
     lookupLimit.setSingleShot(true);
     lookupLimit.setInterval(lookupTime);
     connect(&lookupLimit, &QTimer::timeout, &lookup, &QProcess::kill);
@@ -41,6 +50,9 @@ Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move
 }
 
 Engine::~Engine() {
+    blockSignals(true);
+    settle();
+    keeper.disconnect(this);
     process.disconnect(this);
     lookup.disconnect(this);
     lookup.kill(); // reads only; its cache file is replaced in one step
@@ -83,7 +95,7 @@ void Engine::setAutoGain(const QString &name) { send({{"Gain", QJsonObject{{"Nam
 
 void Engine::setDrive(const QString &name, int percent) { send({{"Drive", QJsonObject{{"Name", name}, {"Drive", percent}}}}); }
 
-void Engine::setAudio(const QString &name, int db) { send({{"Audio", QJsonObject{{"Name", name}, {"Audio", db}}}}); }
+void Engine::setAudio(const QString &name, double db) { send({{"Audio", QJsonObject{{"Name", name}, {"Audio", db}}}}); }
 
 void Engine::unlock(const QString &name) { send({{"Unlock", name}}); }
 
@@ -150,11 +162,54 @@ QJsonObject Engine::updateStep(const QString &step, int limit) const {
     return o;
 }
 
-QString Engine::save(const QJsonObject &changes) const {
-    QString error;
-    const auto answer = call("-save", QJsonDocument(changes).toJson(), &error);
-    if (!error.isEmpty())
-        return error;
+QString Engine::saveError(const QByteArray &answer) {
     const auto o = QJsonDocument::fromJson(answer).object();
     return o.contains("Error") ? o["Error"].toString() : tr("Unverständliche Antwort beim Speichern.");
+}
+
+QString Engine::save(const QJsonObject &changes) {
+    settle(); // never two at the same file
+    QString error;
+    const auto answer = call("-save", QJsonDocument(changes).toJson(), &error);
+    return error.isEmpty() ? saveError(answer) : error;
+}
+
+void Engine::saveLater(const QJsonObject &changes) {
+    for (auto i = changes.begin(); i != changes.end(); ++i)
+        waiting[i.key()] = i.value(); // the latest wins
+    if (keeping.isEmpty())
+        keep();
+}
+
+void Engine::keep() {
+    keeping = std::exchange(waiting, {});
+    keeperLimit.start();
+    keeper.start(program, QStringList{"-save"} + args);
+    keeper.write(QJsonDocument(keeping).toJson());
+    keeper.closeWriteChannel();
+}
+
+void Engine::kept(bool started) {
+    keeperLimit.stop();
+    const auto done = std::exchange(keeping, {});
+    const auto error = !started || keeper.exitStatus() != QProcess::NormalExit || keeper.exitCode() != 0
+        ? tr("%1 antwortet nicht: %2").arg(program, keeper.errorString()) : saveError(keeper.readAllStandardOutput());
+    emit saved(done, error);
+    if (!waiting.isEmpty() && keeping.isEmpty())
+        QTimer::singleShot(0, this, [this] { // not from inside a signal of the same process
+            if (!waiting.isEmpty() && keeping.isEmpty())
+                keep();
+        });
+}
+
+void Engine::settle() {
+    while (!keeping.isEmpty() || !waiting.isEmpty()) {
+        if (keeping.isEmpty())
+            keep();
+        if (!keeping.isEmpty() && !keeper.waitForFinished(10000) && !keeping.isEmpty()) {
+            keeper.kill();
+            if (!keeper.waitForFinished(2000) && !keeping.isEmpty())
+                kept(false);
+        }
+    }
 }

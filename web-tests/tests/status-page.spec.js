@@ -20,6 +20,7 @@ test('shows the radio, the simulated receiver and empty lists', async ({ page, n
   await expect(page.locator('h1')).toHaveText('SDR-Nanny');
   await expect(page.locator('#state')).toContainText('Bereit');
   await expect(card(page).locator('.pk')).toContainText('dBFS');
+  await expect(card(page).locator('.we')).toHaveText(`Am echten FlexRadio: Web-888, dieser Rechner, Port ${new URL(nanny.url).port}`);
   await expect(card(page).locator('.ga')).toHaveAttribute('min', '-30');
   await expect(card(page).locator('.ga')).toHaveAttribute('max', '34');
   await expect(page.locator('#trxs')).toBeHidden();

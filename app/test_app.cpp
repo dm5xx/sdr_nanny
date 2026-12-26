@@ -186,6 +186,47 @@ private slots:
         end(w);
     }
 
+    void keepsTheLevelSetByHand() {
+        Overview o;
+        QSignalSpy sent(&o, &Overview::audio), kept(&o, &Overview::levelled);
+        const QJsonObject t{{"Name", "FTDX10"}, {"State", "da"}, {"Online", true}, {"TX", true}, {"Drive", -1}, {"Audio", -12}};
+        o.show({{"Online", true}, {"TRX", QJsonArray{t}}}, {});
+        auto card = o.findChild<TRXCard *>();
+        QVERIFY(card);
+        card->findChildren<Level *>()[1]->findChild<QSlider *>()->setValue(-127);
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent[0][1].toDouble(), -12.7);
+        o.clear({}); // the engine ends before the second is over
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(kept[0][1].toDouble(), -12.7);
+
+        write("");
+        Engine e(args());
+        QSignalSpy saved(&e, &Engine::saved);
+        QElapsedTimer t0;
+        t0.start();
+        for (const char *v : {"-12.1", "-12.2", "-12.3"})
+            e.saveLater({{"ftdx10-audio-gain", v}});
+        QVERIFY(t0.elapsed() < 150); // the window goes on
+        e.settle();
+        QCOMPARE(saved.size(), 2); // the second one was overtaken
+        QCOMPARE(saved[1][1].toString(), "");
+        QFile f(conf());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("-12.3"));
+    }
+
+    void receiverCard() {
+        QJsonObject s{{"Name", "AIRSPYHF"}, {"State", "da"}, {"Online", true}, {"Lo", -48}, {"Hi", 6}, {"WebPort", 8071}};
+        SourceCard c(s);
+        const auto port = [&] { return std::ranges::any_of(c.findChildren<QLabel *>(), [](auto l) { return !l->isHidden() && l->text().contains("Web-888, Port 8071"); }); };
+        c.show(s);
+        QVERIFY(port());
+        s["WebPort"] = 0; // web is off
+        c.show(s);
+        QVERIFY(!port());
+    }
+
     void transmitterCard() {
         const auto row = [](const char *control, const char *effect, int where) { return QJsonObject{{"Control", control}, {"Effect", effect}, {"Where", where}}; };
         QJsonObject t{{"Name", "SUNSDR"}, {"State", "da"}, {"Online", true}, {"TX", true}, {"Drive", 100},
@@ -227,7 +268,7 @@ private slots:
         t["Map"] = QJsonArray{};
         t["Audio"] = -11.8;
         c.show(t);
-        QVERIFY(!levels[1]->isHidden() && levels[1]->value() == -12);
+        QVERIFY(!levels[1]->isHidden() && levels[1]->value() == -118); // tenths
         QVERIFY(levels[0]->isHidden() && more->isHidden() && pos("VOX") < 0);
 
         auto level = c.findChild<QPushButton *>("level");
@@ -253,6 +294,26 @@ private slots:
         c.show(t);
         QCOMPARE(found.size(), 1);
         QCOMPARE(found[0][0].toDouble(), -7.4);
+        QSignalSpy byHand(&c, &TRXCard::audioMoved);
+        levels[1]->findChild<QSlider *>()->setValue(-85);
+        levels[1]->findChild<QSlider *>()->setValue(-86);
+        QCOMPARE(byHand.size(), 2);
+        QCOMPARE(byHand[1][0].toDouble(), -8.6);
+        QCOMPARE(found.size(), 1); // saved once, when the hand has left it
+        QTRY_COMPARE_WITH_TIMEOUT(found.size(), 2, 3000);
+        QCOMPARE(found[1][0].toDouble(), -8.6);
+        const auto complains = [&] {
+            for (auto l : c.findChildren<QLabel *>())
+                if (!l->isHidden() && l->text().contains("nur bis zum Neustart"))
+                    return true;
+            return false;
+        };
+        c.notKept("voll");
+        c.show(t);
+        QVERIFY(complains());
+        levels[1]->findChild<QSlider *>()->setValue(-80);
+        c.show(t);
+        QVERIFY(!complains());
 
         auto unlock = c.findChild<QPushButton *>("unlock");
         QVERIFY(unlock->isHidden());

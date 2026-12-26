@@ -1,4 +1,4 @@
-# Übergabe SDR-Nanny (Stand 26.12.2026, Version 3.10.0)
+# Übergabe SDR-Nanny (Stand 26.12.2026, Version 3.11.0)
 
 ## 1. Worum es geht
 
@@ -28,7 +28,7 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo, RSP1 oder RSP2pro am HF-Ab
 | FTDX10: CAT, PTT, Leistung | fertig | nachgebautes Gerät an Pseudo-Schnittstelle |
 | FTDX10: PC-Mikrofon, DAX/TCI-Audio | fertig | nachgebaut; Windows-Soundausgabe nur übersetzt |
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
-| RSPduo/RSP1/1A/1B/RSP2(pro) | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
+| RSPduo/RSP1/1A/1B/RSP2(pro)/RSPdx/RSPdx-R2 | fertig, HDR-Betrieb des RSPdx nicht | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
 | Icom IC-7300, IC-7110, IC-7610, IC-7760, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
 | Icom als Empfänger (Wasserfall und Ton vom Gerät, `ic7300-rx`) | fertig | nachgebautes Gerät `test/icom.py`, `rig/scope_test.go`, `flex/direct_test.go`; Windows-Aufnahme nur übersetzt; Pegel des Wasserfalls geschätzt; IC-7800 ohne Wasserfall |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
@@ -40,7 +40,7 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo, RSP1 oder RSP2pro am HF-Ab
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
 | Seite „AetherSDR“: Bild je Gerät, was nicht geht | fertig, gegen 26.12.4 | `flex/aether_test.go`, `app/test_app.cpp`, Bilder aus dem echten AetherSDR (`tools/aether_shots.py`) |
 | Updates von selbst (`update/`, `app/updater.cpp`) | fertig | `update/update_test.go`, `app/test_app.cpp` |
-| Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
+| Web-888-Zugang für echte Flex-Nutzer (RX888 8073, SDRplay 8072, HF+ 8071, Discovery 8070) | fertig | `test/kiwi.py`, `flex/kiwi_test.go`; nie mit einem echten Flex |
 
 **Nichts davon lief bisher an echten Geräten, mit dem echten AetherSDR .** Unter Windows laufen bisher das Fenster und der Funkteil mit simuliertem Empfänger.
 
@@ -80,6 +80,7 @@ Offene Sicherheitsfragen beim SunSDR:
 - Eine Sendesperre an den Bandgrenzen wird nicht gebraucht (Entscheidung des Nutzers, 25.12.2026).
 - SunSDR2 PRO: Empfang am echten Gerät geprüft (25.12.2026, auch über WireGuard, geänderte Ports, `sunsdr/live_test.go`). Vor dem ersten Senden an der Dummy-Load messen: An welcher Buchse kommt die Leistung bei `sunsdr-ant` 1 und 2 heraus (0x15 ist nur beim Empfang gemessen, beim DX gelten beim Senden andere Werte)? Was tut das Gerät, wenn die Verbindung beim Senden abreißt? Beantwortet es 0x18 beim Senden (nur dann bemerkt SDR-Nanny den Abriss nach 2 s)? Reicht der Puffer für Sende-Audio über VPN?
 - Icom über LAN (gewünscht am 25.12.2026 für IC-7851, IC-7800 und IC-7300 mk1): noch nicht begonnen. IC-7851 und IC-7800 (ab Firmware 3.00) haben den Server eingebaut, der IC-7300 mk1 hat keinen Netzwerkanschluss und braucht einen PC am USB. Quellen: `~/knowledge/proto/civ.md`. Eigenes Netzwerkprotokoll mit Anmeldung statt CI-V über USB; Modelle klären, Protokoll recherchieren, Kennwort nie einchecken.
+- Echter FlexRadio (6400, 6600, 8400, 8600) als Gerät in SDR-Nanny, ohne dass eine Funktion fehlt: Plan in `.claude/context/flex-proxy-plan.md`, noch nichts gebaut.
 - OpenWebRX von der Weltkarte läuft weiter über Port 8074 und einen Eintrag in AetherSDR; es könnte wie die KiwiSDR eine echte RX-Antenne werden.
 - WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
 
@@ -182,7 +183,7 @@ python3 test/client.py; python3 test/kiwi.py
 
 Unter Linux läuft das Programm nur mit `-sim` und dem SunSDR; die USB-Treiber gibt es nur für Windows.
 
-Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite), 8074 ff. (OpenWebRX), UDP 50001 und 50002 (SunSDR, einstellbar). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
+Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite, RX888), 8070 bis 8072 (Web-888 der anderen Empfänger), 8074 ff. (OpenWebRX), UDP 50001 und 50002 (SunSDR, einstellbar). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
 
 Vorschlag für den Anfang: `git init`, alles einchecken, `fertig/` ausnehmen.
 

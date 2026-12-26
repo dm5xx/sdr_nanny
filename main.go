@@ -146,8 +146,8 @@ func define(fs *flag.FlagSet) *program {
 	fw := fs.String("rx888-firmware", "", "andere Firmware-Datei für den RX888")
 
 	rspOn := newToggle(fs, "sdrplay-on", "SDRplay benutzen (sonst, sobald sdrplay gesetzt ist)")
-	rsp := fs.String("sdrplay", "", "SDRplay-Empfänger: duo, rsp1, rsp2, auto oder die Seriennummer")
-	rspAnt := fs.String("sdrplay-ant", "A", "Eingang des RSPduo oder RSP2: A, B (50 Ohm) oder HiZ")
+	rsp := fs.String("sdrplay", "", "SDRplay-Empfänger: duo, rsp1, rsp2, dx, auto oder die Seriennummer")
+	rspAnt := fs.String("sdrplay-ant", "A", "Eingang: A, B (50 Ohm), HiZ (RSPduo, RSP2) oder C (RSPdx)")
 	rspGain := fs.String("sdrplay-gain", "auto", "HF-Verstärkung des SDRplay in dB (-40..40) oder auto")
 	rspTrim := fs.Float64("sdrplay-trim", 0, "Pegelkorrektur des SDRplay in dB")
 	rspPPM := fs.Float64("sdrplay-ppm", 0, "Frequenzkorrektur des SDRplay in ppm")
@@ -332,7 +332,7 @@ func define(fs *flag.FlagSet) *program {
 		}()
 
 		type runner func(func([]int16), func(bool), <-chan struct{})
-		source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int, owed func() bool) {
+		source := func(name string, fs, trim float64, gain string, fe flex.FrontEnd, run runner, workers int, owed func() bool) *flex.Source {
 			r := s.AddSource(name, fs, trim, fe, workers)
 			if g, auto, _ := parseGain(gain); auto { // check has seen it
 				r.SetGain(r.StartGain())
@@ -342,6 +342,13 @@ func define(fs *flag.FlagSet) *program {
 			}
 			start(name, owed, func() { run(r.Sink, r.SetOnline, stop) })
 			go watchLoad(r, stop)
+			return r
+		}
+		var hf *flex.Source // on the port of the status page
+		face := func(below int, name string, r *flex.Source) {
+			if *web != "" {
+				go serveFace(*web, below, name, r)
+			}
 		}
 		if rxOn() {
 			var fe flex.FrontEnd
@@ -361,7 +368,7 @@ func define(fs *flag.FlagSet) *program {
 				d := &rx888.Device{Rate: uint32(rate), Firmware: img, Dither: *dither, BiasTee: *bias}
 				fe, run = hw{d}, d.Run
 			}
-			source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers, nil)
+			hf = source("RX888", rate*(1+*ppm*1e-6), *trim, *gain, fe, run, *workers, nil)
 		}
 		if *rsp != "" {
 			ant := "SDRPLAY"
@@ -383,7 +390,7 @@ func define(fs *flag.FlagSet) *program {
 				}
 				fe, run = d, d.Run
 			}
-			source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2, nil) // the tuner corrects ppm itself
+			face(1, "SDRplay", source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2, nil)) // the tuner corrects ppm itself
 		}
 		for i := range airspys {
 			if f := &airspys[i]; f.on.or(false) {
@@ -394,7 +401,7 @@ func define(fs *flag.FlagSet) *program {
 					}
 				}
 				fe, run := f.open(*simulate, others)
-				source(f.model.Antenna, airspyhf.Out, *f.trim, *f.gain, fe, run, 1, nil)
+				face(2+i, f.model.Name, source(f.model.Antenna, airspyhf.Out, *f.trim, *f.gain, fe, run, 1, nil))
 			}
 		}
 		if *ftdx != "" {
@@ -450,7 +457,7 @@ func define(fs *flag.FlagSet) *program {
 			raisePriority()
 		}
 		if *web != "" {
-			go serveWeb(*web, s)
+			go serveWeb(*web, s, hf)
 		}
 		for i, u := range strings.Split(*owrx, ",") {
 			if u = strings.TrimSpace(u); u != "" {

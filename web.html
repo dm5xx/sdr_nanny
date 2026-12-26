@@ -18,7 +18,7 @@ p{margin:4px 0;color:var(--mut)}
 <section id="trxs"><h2>Sender</h2><ul id="tx"></ul></section>
 <section><h2>Slices</h2><ul id="sl"></ul></section>
 <section><h2>Verbundene Programme</h2><ul id="cl"></ul></section>
-</main><template id="t"><section><h2></h2><p class="st"></p><dl>
+</main><template id="t"><section><h2></h2><p class="st"></p><p class="we" hidden></p><dl>
 <dt>Spitzenpegel am Wandler</dt><dd class="pk">–</dd><dt>Verworfene Daten</dt><dd class="lo">–</dd></dl>
 <label><input type="checkbox" class="au"> Verstärkung automatisch</label>
 <label style="display:block">HF-Verstärkung: <b class="gv">–</b><input type="range" class="ga" step="1"></label>
@@ -33,7 +33,7 @@ g.onchange=()=>{au.checked=false;c.hold=Date.now()+1500;post(r.Name,+g.value)};
 au.onchange=()=>{c.hold=Date.now()+1500;post(r.Name,au.checked?null:+g.value)};$('src').append(e);return c}
 async function tick(){try{const i=await(await fetch('/api/info')).json();
 $('name').textContent=i.Name;$('state').textContent=i.Online?'Bereit. In AetherSDR „'+i.Name+'“ auswählen.':'Kein Empfänger eingeschaltet. AetherSDR sieht das Radio erst, wenn einer da ist.';$('state').className=i.Online?'ok':'bad';
-for(const r of i.Sources){const c=card(r),q=c.q,p=c.prev;q('.st').textContent=r.State||'suche …';q('.st').className='st '+(r.Online?'ok':'');
+for(const r of i.Sources){const c=card(r),q=c.q,p=c.prev;q('.st').textContent=r.State||'suche …';q('.st').className='st '+(r.Online?'ok':'');q('.we').hidden=!r.WebPort;q('.we').textContent='Am echten FlexRadio: Web-888, dieser Rechner, Port '+r.WebPort;
 q('.pk').textContent=r.Online?r.PeakDBFS.toFixed(0)+' dBFS':'–';const b=p?r.Blocks-p.Blocks:0,l=p?r.Lost-p.Lost:0;q('.lo').textContent=b>0?(100*l/b).toFixed(1)+' %':'–';
 q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent=r.Remote?'Empfänger im Internet; ein Platz dort wird nur beim Zuhören belegt.':'Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
 if(Date.now()>c.hold){q('.ga').value=r.Gain;q('.gv').textContent=r.Gain+' dB';q('.au').checked=r.AutoGain}}

@@ -22,7 +22,7 @@ func TestSetInput(t *testing.T) {
 		mem := make([]uint64, 32)
 		b := unsafe.Slice((*byte)(unsafe.Pointer(&mem[0])), 256)
 		b[108], b[120] = 9, 9
-		setInput(unsafe.Pointer(&mem[0]), c.hw, c.s)
+		setInput(unsafe.Pointer(&make([]uint64, 8)[0]), unsafe.Pointer(&mem[0]), c.hw, c.s)
 		if c.hw == hwRSP2 && (b[108] != 0 || b[120] != 0) {
 			t.Error("Speisespannung oder Sperrfilter bleibt an")
 		}
@@ -30,6 +30,29 @@ func TestSetInput(t *testing.T) {
 		for o := 0; o < 256; o += 4 {
 			if v := binary.LittleEndian.Uint32(b[o:]); v != c.at[o] {
 				t.Errorf("%s %+v: %d an Stelle %d", models[c.hw], c.s, v, o)
+			}
+		}
+	}
+}
+
+func TestSetInputDx(t *testing.T) {
+	for ant, s := range []setup{{}, {portB: true}, {portC: true}} {
+		for _, hw := range []byte{hwRSPdx, hwRSPdx2} {
+			dev, rx := make([]uint64, 8), make([]uint64, 32)
+			b := unsafe.Slice((*byte)(unsafe.Pointer(&dev[0])), 64)
+			for _, o := range []int{52, 53, 60, 61} {
+				b[o] = 1
+			}
+			setInput(unsafe.Pointer(&dev[0]), unsafe.Pointer(&rx[0]), hw, s)
+			for o, v := range b {
+				if o == 56 && v != byte(ant) || o != 56 && v != 0 {
+					t.Errorf("%s %+v: %d an Stelle %d", models[hw], s, v, o)
+				}
+			}
+			for _, v := range rx {
+				if v != 0 {
+					t.Error("Kanalparameter verändert")
+				}
 			}
 		}
 	}

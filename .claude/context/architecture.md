@@ -6,7 +6,8 @@ Devices -> `flex.Source` (RX antenna) -> `dsp/` (one large FFT, channelisation, 
 panadapters -> VITA-49/UDP to AetherSDR. AetherSDR commands (TCP 4992) -> `flex/session.go` -> `flex.TRX` (TX antenna,
 PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`. TX audio arrives on UDP 4991.
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
-`POST /api/gain`; the same port serves the Web-888/KiwiSDR protocol (`flex/kiwi.go`). `flex/owrx.go` translates OpenWebRX.
+`POST /api/gain`; the same port serves the RX888 in the Web-888/KiwiSDR protocol (`flex/kiwi.go`), other receivers with samples on fixed ports below it (`serveFace`).
+Their listeners are `Source.guests`: like slices they move the window of a tuner; a waterfall alone never takes it from a listener (`look`). `flex/owrx.go` translates OpenWebRX.
 
 Switched on or not: every device has a switch option (`toggle` in `devices.go`, three states). Unset means on if its connection is
 configured (old files), RX888: off (on with `-sim`). `check` empties the options of a device that is off; "no receiver" is an error of
@@ -73,7 +74,7 @@ never touched. Tried again right before installing (engine `-version`, window `-
   a `Wattmeter` (SunSDR: both are floats in status packet 0x1F, `parseMeter`; offset 8, used for the power until 2026-12-26, is the reflected voltage; FTDX10: `RM5`/`RM6` while keyed, `rig/meter.go`). AetherSDR draws it on a fixed 0-120 W scale for a Flex: 4 W look like nothing, never an invented SWR.
 - Levelling (`flex/level.go`, button „Einpegeln“): for a rig that is a `Wattmeter` and whose audio level is set here (FTDX10). It never keys, it waits for a DAX tone
   (WSJT-X "Tune"), raises the level from -30 dB until the power saturates or, for an `ALCMeter`, the ALC rises; every failure restores the old level, SWR > 3 also unkeys.
-  The window writes the result with `-save` without restarting the engine (`SettingsPage::keep`). `levelALC` is a guess: the log of a real run has the values.
+  The window writes the result, and 1 s after the last move also a level set by hand, with `-save` without restarting the engine (`SettingsPage::keep`). `levelALC` is a guess: the log of a real run has the values.
 - SWR protection (`flex/swr.go`, `swr-limit`, user decision 2026-12-26): three readings above the limit unkey and lock the transmitter (`TRX.swrLock`) until the window sends
   `Unlock`; a restart of the engine releases it, too. The tuner (`atuOf`) is excepted. Only for a `Wattmeter`.
 - Own signal in the panadapter (`flex/pan.go` `SelfView`, `dsp/ownspec.go`): the SunSDR sends no samples while keyed, so pans on its own receiver show
@@ -106,7 +107,7 @@ Automatic AGC threshold: `noise` in `dsp/receiver.go` tracks the lowest smoothed
 
 RX888 mk2 (USB, WinUSB or CyUSB3, firmware uploaded at every power-up), FTDX10 (USB: CAT on the Enhanced COM port,
 CW on the Standard COM port, USB audio), IC-7300 / IC-7110 / IC-7610 / IC-7760 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
-IC-7800 (RS-232, no USB audio), RSPduo/RSP1/RSP2pro on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
+IC-7800 (RS-232, no USB audio), every SDRplay RSP, one at a time, also on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time; its LNA states depend on the band: `lnaTable`),
 Airspy HF+ / Discovery (USB, `airspyhf.dll` + libusb loaded at run time, `airspyhf/`), SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
 
 ## Domain rules (user requirements, UEBERGABE.md §1)

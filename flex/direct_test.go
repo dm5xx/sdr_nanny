@@ -51,7 +51,7 @@ func TestDirect(t *testing.T) {
 		t.Fatal("der Icom allein genügt nicht als Empfänger")
 	}
 	wide.SetOnline(true)
-	if s.firstOnline() != wide || s.hf() != wide {
+	if s.firstOnline() != wide {
 		t.Fatal("der Breitbandempfänger hat nicht Vorrang")
 	}
 	x := &session{s: s, dax: map[int]*daxStream{}, rxStream: 1, pitch: 600, out: make(chan string, 10000)}

@@ -64,9 +64,9 @@ func Groups() []Group {
 			{Key: "rx888-bias", Label: "Fernspeisung (Bias-T)", Kind: Switch, Help: "Legt Gleichspannung auf den HF-Eingang. Nur einschalten, wenn dort eine aktive Antenne hängt."},
 			{Key: "rx888-firmware", Label: "Andere Firmware-Datei", Help: "Leer: die eingebaute."},
 		}},
-		{Title: "SDRplay", Maker: "SDRplay", Switch: "sdrplay-on", Connection: "sdrplay", Note: "RSPduo, RSP1 oder RSP2/RSP2pro am HF-Abgriff des FTDX10. Braucht die SDRplay-API 3.15.", Fields: []Field{
-			{Key: "sdrplay", Label: "Gerät", Kind: Text, Options: opts("|automatisch", "duo|RSPduo", "rsp1|RSP1", "rsp2|RSP2 / RSP2pro"), Help: "Oder die Seriennummer."},
-			{Key: "sdrplay-ant", Label: "Eingang (RSPduo, RSP2)", Kind: Choice, Options: opts("A|A (50 Ohm)", "B|B (50 Ohm)", "HiZ|HiZ")},
+		{Title: "SDRplay", Maker: "SDRplay", Switch: "sdrplay-on", Connection: "sdrplay", Note: "Alle RSP von RSP1 bis RSPdx-R2, an eigener Antenne oder am HF-Abgriff des FTDX10. Von mehreren angesteckten läuft einer. Braucht die SDRplay-API 3.15.", Fields: []Field{
+			{Key: "sdrplay", Label: "Gerät", Kind: Text, Options: opts("|automatisch", "duo|RSPduo", "rsp1|RSP1 / RSP1A / RSP1B", "rsp2|RSP2 / RSP2pro", "dx|RSPdx / RSPdx-R2"), Help: "Oder die Seriennummer."},
+			{Key: "sdrplay-ant", Label: "Eingang (RSPduo, RSP2, RSPdx)", Kind: Choice, Options: opts("A|A (50 Ohm)", "B|B (50 Ohm)", "HiZ|HiZ (RSPduo, RSP2)", "C|C (RSPdx)")},
 			{Key: "sdrplay-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-40 bis 40 oder auto."},
 			{Key: "sdrplay-trim", Label: "Pegelkorrektur", Unit: "dB"},
 			{Key: "sdrplay-ppm", Label: "Frequenzkorrektur", Unit: "ppm"},
@@ -135,7 +135,7 @@ func Groups() []Group {
 		{Key: "announce", Label: "AetherSDR über VPN", Help: "IP-Adressen von Rechnern außerhalb des eigenen Netzes, mit Komma getrennt."},
 		{Key: "ip", Label: "Nur diese eigene IP-Adresse", Help: "Leer: alle Netzwerke."},
 		{Key: "port", Label: "TCP-Port für AetherSDR"},
-		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port, über die ein echtes FlexRadio den RX888 mitbenutzt."},
+		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port der Statusseite. Darüber benutzt AetherSDR an einem echten FlexRadio auch den RX888; SDRplay, Airspy HF+ und Discovery liegen 1, 2 und 3 darunter."},
 		{Key: "update", Label: "Neue Fassungen von SDR-Nanny", Kind: Choice, Options: opts("auto|laden und einspielen", "melden|nur melden", "aus|nicht suchen"),
 			Help: "Eingespielt wird nur, wenn AetherSDR nicht verbunden ist, oder beim Beenden. Deine Einstellungen bleiben."},
 		{Key: "swr-limit", Label: "SWR-Grenze beim Senden", Help: "1.5 bis 10, 0: aus. Ist das SWR länger als etwa eine halbe Sekunde höher, endet die Sendung, und das Senden bleibt gesperrt, bis du es in der Übersicht wieder freigibst. Für FTDX10 und SunSDR; der Antennentuner darf weiter abstimmen."},

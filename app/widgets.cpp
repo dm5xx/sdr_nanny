@@ -153,7 +153,7 @@ void Hint::paintEvent(QPaintEvent *) {
     p.drawText(rect(), Qt::AlignCenter, "i");
 }
 
-Level::Level(const QString &name, const QString &help, const QString &unit, int lo, int hi) : unit(unit) {
+Level::Level(const QString &name, const QString &help, const QString &unit, int lo, int hi, bool tenths) : unit(unit), tenths(tenths) {
     auto v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(2);
@@ -183,7 +183,7 @@ Level::Level(const QString &name, const QString &help, const QString &unit, int 
     });
 }
 
-void Level::write(int value) { text->setText(QStringLiteral("%1 %2").arg(value).arg(unit)); }
+void Level::write(int value) { text->setText(QStringLiteral("%1 %2").arg(tenths ? QString::number(value / 10., 'f', 1) : QString::number(value), unit)); }
 
 void Level::show(int value) {
     if (slider->isSliderDown() || (hold.isValid() && hold.elapsed() < 1500))

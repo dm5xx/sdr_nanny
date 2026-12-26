@@ -107,7 +107,7 @@ protected:
 class Level : public QWidget {
     Q_OBJECT
 public:
-    Level(const QString &name, const QString &help, const QString &unit, int lo, int hi);
+    Level(const QString &name, const QString &help, const QString &unit, int lo, int hi, bool tenths = false); // tenths: all values are tenths of the unit
     void show(int value); // what the engine reports; the user's own value stays for a moment
     int value() const { return slider->value(); }
 
@@ -119,6 +119,7 @@ private:
     QSlider *slider;
     QLabel *text;
     QString unit;
+    bool tenths;
     QElapsedTimer hold;
 };
 

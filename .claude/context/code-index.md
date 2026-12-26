@@ -40,7 +40,7 @@ Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so 
 - funcs: raisePriority
 
 ### web.go
-- funcs: serveWeb, serveOWRX
+- funcs: serveWeb, facePort, serveFace, serveOWRX
 
 ### airspyhf/api_other.go
 - funcs: openAPI
@@ -137,10 +137,11 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - Source: Audio, Play, RunAudio
 
 ### flex/kiwi.go
-- types: kiwiState, halfBand
+- types: kiwiState, guest, halfBand
 - funcs: kiwiMsg, kiwiSet
 - kiwiState: take, free, users
-- Server: KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, hf, HasKiwi
+- guest: tune
+- Source: kiwiSpan, SetWebPort, KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, look
 - halfBand: step
 
 ### flex/level.go
@@ -429,6 +430,7 @@ Package update looks for a newer release on the web server, checks its signature
 - dsp/stretch_test.go
 - flex/aether_test.go
 - flex/direct_test.go
+- flex/kiwi_test.go
 - flex/level_test.go
 - flex/live_test.go
 - flex/owrx_test.go
