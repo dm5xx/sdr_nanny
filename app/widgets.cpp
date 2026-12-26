@@ -22,6 +22,21 @@ QFrame *rule() {
     return f;
 }
 
+Logo::Logo() : full(":/logo.png") {
+    setObjectName("logo");
+    setAccessibleName("SDR-Nanny");
+    setFixedSize(215, 48);
+}
+
+void Logo::paintEvent(QPaintEvent *) {
+    const double scale = devicePixelRatioF();
+    if (fitted.isNull() || fitted.devicePixelRatio() != scale) {
+        fitted = QPixmap::fromImage(full.scaled(size() * scale, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        fitted.setDevicePixelRatio(scale);
+    }
+    QPainter(this).drawPixmap(0, 0, fitted);
+}
+
 Card::Card(const QString &title) {
     setObjectName("card");
     box = new QVBoxLayout(this);

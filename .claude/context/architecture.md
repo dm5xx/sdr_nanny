@@ -18,6 +18,9 @@ Receivers on the internet: `directory/` reads three public lists (`-directory=ca
 
 ## Window (app/, C++20 with Qt 6 Widgets; user decision 2026-12-25: native Qt app, no browser, no plain Win32)
 
+Look (user decision 2026-12-26): that of the caesar web interface (colours in `theme.cpp`, black header with logo and pages),
+only dark; logo "umbrella".
+
 `sdr-nanny.exe` (window) starts `sdr-nanny-engine.exe` (this Go program) as a hidden child with `-app`: JSON lines, commands on
 stdin (`Gain`, `Quit`), state every 400 ms on stdout, the log on stderr (`app.go` <-> `app/engine.cpp`). End of stdin = quit,
 so a crash of the window also puts every radio on receive. The log goes through `lossyWriter`: a window that does not read

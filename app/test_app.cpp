@@ -74,22 +74,48 @@ private slots:
         QCOMPARE(sUnits(-93, 50e6), "S9");
     }
 
-    void isDarkUnlessSwitchedOff() {
-        QVERIFY(Theme::isDark());
+    // A slider that gets the focus back unnoticed would turn up a transmitter with the next key.
+    void changingThePageLeavesTheSliders() {
         write("");
         MainWindow w(args());
         w.show();
-        const auto toggle = w.findChild<Toggle *>("dark");
-        QVERIFY(toggle->isChecked());
-        const auto dark = qApp->palette().color(QPalette::Window);
-        QVERIFY(dark.lightness() < 60);
-        toggle->click();
-        QVERIFY(!Theme::isDark() && qApp->palette().color(QPalette::Window).lightness() > 200);
-        shot(w, "light");
-        QVERIFY(!QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny").value("dark").toBool()); // remembered
-        toggle->click();
-        QCOMPARE(qApp->palette().color(QPalette::Window), dark);
-        shot(w, "dark");
+        Slider *slider = nullptr;
+        const auto find = [&] {
+            for (auto s : w.findChildren<Slider *>())
+                if (s->accessibleName() == "Verstärkung in dB" && s->isVisible())
+                    slider = s;
+            return slider;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(find(), 10000);
+        for (const bool mouse : {true, false}) {
+            slider->setFocus();
+            QCOMPARE(w.focusWidget(), slider);
+            for (const auto &[page, name] : {std::pair{MainWindow::Map, "Weltkarte"}, std::pair{MainWindow::Home, "Übersicht"}})
+                mouse ? QTest::mouseClick(button(w, name), Qt::LeftButton) : w.open(page);
+            QVERIFY(slider->isVisible());
+            QVERIFY(!qobject_cast<QSlider *>(w.focusWidget()));
+        }
+        end(w);
+    }
+
+    void looksLikeCaesar() {
+        QVERIFY(!QImage(":/logo.png").isNull());
+        QVERIFY(qApp->palette().color(QPalette::Window).lightness() < 60);
+        write("");
+        MainWindow w(args());
+        w.show();
+        w.resize(w.minimumSize()); // the header must fit even here
+        const auto header = w.findChild<QFrame *>("header");
+        QVERIFY(header && w.findChild<Logo *>("logo"));
+        QTRY_VERIFY_WITH_TIMEOUT(button(w, "Protokoll")->isVisible(), 5000);
+        QCOMPARE(w.width(), w.minimumWidth());
+        for (auto p : header->findChildren<QWidget *>())
+            QVERIFY2(header->rect().contains(p->geometry()) && p->width() >= p->sizeHint().width(), qPrintable(p->accessibleName()));
+        const char *const shots[] = {"home", "devices", "map", "settings", "log"};
+        for (int i = MainWindow::Home; i <= MainWindow::Log; i++) {
+            w.open(i);
+            shot(w, shots[i]);
+        }
         end(w);
     }
 

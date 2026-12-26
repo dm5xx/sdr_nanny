@@ -115,7 +115,7 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 - **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners, Port 8073). Darüber kommt nur der RX888, mit 12 kHz Audio-Abtastrate.
 - **OpenWebRX:** auf der Weltkarte wählen oder `openwebrx = http://adresse:port` eintragen und in AetherSDR als „Web-888“ mit der IP dieses Rechners hinzufügen; der Empfänger erscheint als Web-888 auf Port 8074. Er deckt nur das Band ab, das sein Betreiber eingestellt hat.
 
-Das Fenster ist ab Werk dunkel; der Schalter „Dunkles Design“ unten links stellt es auf hell um.
+Das Fenster ist immer dunkel; die Seiten stehen oben in der Kopfzeile.
 
 ## Weltkarte: Empfänger im Internet
 

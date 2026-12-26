@@ -2,33 +2,16 @@
 
 #include <QApplication>
 #include <QPalette>
-#include <QSettings>
 #include <QStyleHints>
 
-static const Theme dark{"#15191c", "#0f1315", "#1d2327", "#303a40", "#12161a", "#e8edef", "#9aa7ae", "#06211d", "#45c4b0", "#63d6c4",
-                        "#5ccb92", "#1a3328", "#ebb45c", "#38301d", "#f28b7d", "#3c2322", "#e8a13d", "#7fa9f5"};
-static const Theme light{"#f4f6f7", "#e8edee", "#ffffff", "#d3dbde", "#f7f9fa", "#172024", "#56656d", "#ffffff", "#0b7a6e", "#096458",
-                         "#17734a", "#ddf1e6", "#8a5200", "#faefd6", "#b3372a", "#fbe5e2", "#b05a00", "#2f5fc4"};
+static const Theme colours{"#0f1012", "#000000", "#1a1c20", "#33373f", "#24272d", "#ffffff", "#b0b5bf", "#041a04", "#32cd32", "#5fe05f", "#d4af37",
+                           "#32cd32", "#12300f", "#ffb347", "#3a2a10", "#ff6b6b", "#3c2022", "#ffb347", "#4da6ff"};
 
-static QSettings store() { return QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny"); }
-
-static bool &chosen() { // kept here: asked for with every picture
-    static bool on = store().value("dark", true).toBool();
-    return on;
-}
-
-bool Theme::isDark() { return chosen(); }
-
-void Theme::setDark(bool on) {
-    store().setValue("dark", chosen() = on);
-    apply();
-}
-
-const Theme &Theme::now() { return isDark() ? dark : light; }
+const Theme &Theme::now() { return colours; }
 
 void Theme::apply() {
     // Also for what Windows draws: title bar and dialogs.
-    qApp->styleHints()->setColorScheme(isDark() ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    qApp->styleHints()->setColorScheme(Qt::ColorScheme::Dark);
     const Theme &t = now();
     QPalette p;
     p.setColor(QPalette::Window, t.bg);
@@ -47,10 +30,9 @@ void Theme::apply() {
     QString s = R"(
 * { font-family: "Segoe UI"; font-size: 14px; }
 QScrollArea, #page { background: @bg; border: none; }
-#side { background: @side; }
-#brand { font-size: 17px; font-weight: 600; }
+#header { background: @header; border: none; border-bottom: 2px solid @accent; }
 #title { font-size: 25px; font-weight: 600; }
-#head { font-size: 16px; font-weight: 600; }
+#head { font-size: 16px; font-weight: 600; color: @gold; }
 #dial { font-size: 21px; font-weight: 600; }
 #small { font-size: 12px; color: @muted; }
 #warn { font-size: 12px; color: @warn; }
@@ -60,18 +42,18 @@ QScrollArea, #page { background: @bg; border: none; }
 #card { background: @card; border: 1px solid @line; border-radius: 10px; }
 #rule { background: @line; border: none; max-height: 1px; min-height: 1px; }
 #footer { border: none; border-top: 1px solid @line; background: @bg; }
-QPushButton { background: @line; color: @text; border: 2px solid @line; border-radius: 7px; padding: 6px 16px; font-weight: 600; }
+QPushButton { background: @field; color: @text; border: 2px solid @line; border-radius: 7px; padding: 6px 16px; font-weight: 600; }
 QPushButton:hover { border-color: @muted; }
 QPushButton:focus { border-color: @text; }
 QPushButton#primary { background: @accent; border-color: @accent; color: @on; }
 QPushButton#primary:hover { background: @accentHot; border-color: @accentHot; }
 QPushButton#primary:focus { border-color: @text; }
 QPushButton:disabled, QPushButton#primary:disabled { background: transparent; border-color: @line; color: @muted; }
-QPushButton#nav { background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0; color: @muted; font-weight: 400;
-  text-align: left; padding: 9px 14px; }
-QPushButton#nav:hover { color: @text; background: @card; }
+QPushButton#nav { background: transparent; border: 2px solid transparent; border-radius: 6px; color: @muted; font-size: 15px; font-weight: 400;
+  padding: 6px 11px; }
+QPushButton#nav:hover { color: @text; background: @field; }
 QPushButton#nav:focus { color: @text; text-decoration: underline; }
-QPushButton#nav:checked { color: @text; background: @card; border-left-color: @accent; font-weight: 600; }
+QPushButton#nav:checked { color: @text; background: @field; border-bottom-color: @warn; }
 QPushButton#tab, QPushButton#chip { background: @card; border: 2px solid @card; border-radius: 15px; color: @muted; font-weight: 400; padding: 4px 13px; }
 QPushButton#tab:hover, QPushButton#chip:hover { color: @text; }
 QPushButton#tab:focus, QPushButton#chip:focus { border-color: @text; }
@@ -100,7 +82,7 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 )";
     // the longer name first: @accent is the start of @accentHot
-    const std::pair<const char *, QColor> names[] = {{"@accentHot", t.accentHot}, {"@accent", t.accent}, {"@bg", t.bg}, {"@side", t.side},
+    const std::pair<const char *, QColor> names[] = {{"@accentHot", t.accentHot}, {"@accent", t.accent}, {"@bg", t.bg}, {"@header", t.header}, {"@gold", t.gold},
         {"@card", t.card}, {"@line", t.line}, {"@field", t.field}, {"@text", t.text}, {"@muted", t.muted}, {"@on", t.on}, {"@warn", t.warn}, {"@bad", t.bad}};
     for (const auto &[name, color] : names)
         s.replace(name, color.name());

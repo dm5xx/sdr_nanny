@@ -241,7 +241,7 @@ void WorldMap::paintEvent(QPaintEvent *) {
             drawKind(p, r.kind, at, g.radius, r.open ? kindColor(r.kind) : t.muted);
         } else {
             p.setPen(QPen(open ? t.accent : t.muted, 1.5));
-            p.setBrush(t.side);
+            p.setBrush(t.bg);
             p.drawEllipse(at, g.radius, g.radius);
             p.setPen(open ? t.text : t.muted);
             p.drawText(QRectF(at.x() - 20, at.y() - 10, 40, 20), Qt::AlignCenter, QString::number(g.members.size()));

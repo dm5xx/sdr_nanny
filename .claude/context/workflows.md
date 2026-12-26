@@ -12,6 +12,7 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 | Release | `powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 3.0` | keeps an existing `fertig\sdr-nanny\sdr-nanny.conf` |
 | Try without devices | `fertig\sdr-nanny\sdr-nanny.exe -sim` | status page on :8073 |
 | Against the real internet | `KIWI_LIVE=<url> go test ./flex -run TestLive -v`; `DIRECTORY_LIVE=1 go test ./directory -v`; `AIRSPYHF_DLL=<folder> go test ./airspyhf -run Library -v` | skipped without the variable |
+| Logo and icon | `node tools/gen_logo.js` | draws `app/logo.png` and `app/sdr-nanny.ico` from `app/logo.svg` and `app/icon.svg`; needs `web-tests/node_modules` |
 | Map data | `python tools/gen_map.py ne_50m_admin_0_countries.geojson` | writes `app/world.bin` |
 | Real SunSDR, receive only | `SDR_NANNY_SUNSDR=<ip>:<port>:<data port> go test ./sunsdr -run TestLive -v -count=1` | 20 s; no other program may use the radio |
 | Pictures of the map | `SDR_NANNY_DIRECTORY=<Parts as JSON> SDR_NANNY_SHOTS=<dir> test_app looksLikeAMap` | also prints ms per picture |

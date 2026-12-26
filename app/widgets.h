@@ -4,13 +4,28 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QFrame>
+#include <QImage>
 #include <QLabel>
 #include <QLayout>
+#include <QPixmap>
 #include <QSlider>
 #include <QVBoxLayout>
 
 QLabel *label(const QString &text, const char *look, bool wrap = false); // look: an object name of the style sheet
 QFrame *rule();
+
+class Logo : public QWidget {
+    Q_OBJECT
+public:
+    Logo();
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+
+private:
+    QImage full;
+    QPixmap fitted; // for the scaling of the screen it was last painted on
+};
 
 class Card : public QFrame {
     Q_OBJECT

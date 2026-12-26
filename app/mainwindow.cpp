@@ -25,60 +25,40 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
     auto all = new QWidget;
     all->setObjectName("page");
     setCentralWidget(all);
-    auto h = new QHBoxLayout(all);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(0);
+    auto v = new QVBoxLayout(all);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
 
-    auto side = new QFrame;
-    side->setObjectName("side");
-    side->setFixedWidth(200);
-    auto s = new QVBoxLayout(side);
-    s->setContentsMargins(0, 24, 0, 18);
-    s->setSpacing(4);
-    auto brand = label("SDR-Nanny", "brand");
-    brand->setContentsMargins(18, 0, 0, 18);
-    s->addWidget(brand);
+    auto header = new QFrame;
+    header->setObjectName("header");
+    auto h = new QHBoxLayout(header);
+    h->setContentsMargins(20, 8, 20, 8);
+    h->setSpacing(4);
+    h->addWidget(new Logo);
+    h->addSpacing(12);
     for (int i = 0; i <= Log; i++) {
         auto b = new QPushButton(names[i]);
         b->setObjectName("nav");
         b->setCheckable(true);
         b->setAutoExclusive(true);
-        s->addWidget(b);
+        b->setFocusPolicy(Qt::TabFocus); // underlined only for the keyboard
+        h->addWidget(b);
         nav << b;
         connect(b, &QPushButton::clicked, this, [this, i] { open(i); });
         connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key(Qt::Key_1 + i)), this), &QShortcut::activated, this, [this, i] { open(i); });
     }
-    s->addStretch();
-    if (args.contains("-sim")) {
-        auto p = new Pill(tr("Simulation ohne Geräte"), Pill::Warning);
-        auto row = new QHBoxLayout;
-        row->setContentsMargins(14, 0, 0, 6);
-        row->addWidget(p);
-        row->addStretch();
-        s->addLayout(row);
-    }
-    auto look = new QHBoxLayout;
-    look->setContentsMargins(18, 0, 18, 6);
-    look->addWidget(label(tr("Dunkles Design"), "small"), 1);
-    auto darkMode = new Toggle;
-    darkMode->setObjectName("dark");
-    darkMode->setAccessibleName(tr("Dunkles Design"));
-    darkMode->setChecked(Theme::isDark());
-    connect(darkMode, &Toggle::toggled, this, [](bool on) { Theme::setDark(on); });
-    look->addWidget(darkMode);
-    s->addLayout(look);
-    auto version = label({}, "small");
-    version->setContentsMargins(18, 0, 0, 0);
-    s->addWidget(version);
-    h->addWidget(side);
+    h->addStretch();
+    h->addWidget(state = new Pill({}, Pill::Warning, true));
+    v->addWidget(header);
 
-    auto v = new QVBoxLayout;
-    v->setSpacing(0);
-    h->addLayout(v, 1);
     auto top = new QHBoxLayout;
-    top->setContentsMargins(28, 20, 28, 16);
+    top->setContentsMargins(28, 18, 28, 14);
+    top->setSpacing(12);
     top->addWidget(title = label({}, "title"), 1);
-    top->addWidget(state = new Pill({}, Pill::Warning, true));
+    if (args.contains("-sim"))
+        top->addWidget(new Pill(tr("Simulation ohne Geräte"), Pill::Warning));
+    auto version = label({}, "small");
+    top->addWidget(version);
     v->addLayout(top);
     pages = new QStackedWidget;
     v->addWidget(pages, 1);
@@ -144,6 +124,7 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
         settings->showError(error);
     restoreGeometry(QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny").value("window").toByteArray());
     open(Home);
+    all->setFocus(); // not the first button
     start();
 }
 
@@ -157,6 +138,9 @@ void MainWindow::raiseWindow() {
 void MainWindow::open(int page) {
     nav[page]->setChecked(true);
     title->setText(tr(names[page]));
+    // Qt would hand the focus on to the last slider of the new page, and the next key would move it.
+    if (auto f = focusWidget(); f && pages->isAncestorOf(f))
+        centralWidget()->setFocus();
     pages->setCurrentIndex(page);
     settings->footer->setVisible(page == Devices || page == Map || page == Settings);
 }
