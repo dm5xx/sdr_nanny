@@ -36,6 +36,11 @@ const (
 	rxAGC    = 80
 	rxAMPort = 128
 
+	rx2BiasT   = 108 // rsp2TunerParams
+	rx2AMPort  = 112
+	rx2Antenna = 116
+	rx2Notch   = 120
+
 	updGr     = 0x00008000
 	updFrf    = 0x00020000
 	updAMPort = 0x10000000
@@ -212,12 +217,7 @@ func (a *winAPI) Start(f found, s setup, data func(i, q []int16), event func(boo
 	*(*int32)(unsafe.Add(rx, rxMinGR)) = 20
 	*(*float64)(unsafe.Add(rx, rxRF)) = s.freq
 	*(*int32)(unsafe.Add(rx, rxAGC)) = 0
-	if f.hw == hwRSPduo {
-		*(*int32)(unsafe.Add(rx, rxAMPort)) = 0 // AMPORT_2: the 50 ohm input
-		if s.hiZ {
-			*(*int32)(unsafe.Add(rx, rxAMPort)) = 1
-		}
-	}
+	setInput(rx, f.hw, s)
 	active.Store(&sinks{data, event})
 	cb := [3]uintptr{streamCB, idleCB, eventCB}
 	if err := a.call("Init", a.handle(), uintptr(unsafe.Pointer(&cb)), 0); err != nil {
@@ -228,6 +228,26 @@ func (a *winAPI) Start(f found, s setup, data func(i, q []int16), event func(boo
 		event(false, float64(g))
 	}
 	return nil
+}
+
+// setInput chooses the socket. AM port 2 is the 50 ohm side, 1 is Hi-Z.
+func setInput(rx unsafe.Pointer, hw byte, s setup) {
+	port := int32(0)
+	if s.hiZ {
+		port = 1
+	}
+	switch hw {
+	case hwRSPduo:
+		*(*int32)(unsafe.Add(rx, rxAMPort)) = port
+	case hwRSP2:
+		*(*int32)(unsafe.Add(rx, rx2AMPort)) = port
+		*(*int32)(unsafe.Add(rx, rx2Antenna)) = 5 // ANTENNA_A
+		if s.portB {
+			*(*int32)(unsafe.Add(rx, rx2Antenna)) = 6
+		}
+		*(*byte)(unsafe.Add(rx, rx2BiasT)) = 0 // no supply voltage towards a transceiver
+		*(*byte)(unsafe.Add(rx, rx2Notch)) = 0 // it would take out the broadcast bands
+	}
 }
 
 func (a *winAPI) update(why uintptr) error {

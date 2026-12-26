@@ -12,10 +12,12 @@ Vorgaben des Nutzers:
 - Eine echte Windows-App mit Qt, alles in einem Fenster, kein Browser (Entscheidung 25.12.2026; ein reines Win32-Fenster wollte der Nutzer nicht).
 - Der SunSDR soll ohne ExpertSDR laufen.
 - Nicht alle Geräte sind gleichzeitig an; was aus ist, fehlt einfach in der Auswahl.
+- Geräte werden einzeln eingeschaltet (Seite „Geräte“); nur diese werden gesucht und angezeigt, ab Werk ist alles aus, auch der RX888 (Entscheidung 25.12.2026).
+- Weltkarte: KiwiSDR und Web-888 werden echte RX-Antennen ohne Eintrag in AetherSDR; wessen Betreiber fremde Programme nicht erlaubt, ist grau und nur im Browser zu öffnen (Entscheidung 25.12.2026).
 - Alles bis 6 m.
 - Beim Senden sind alle Empfangsantennen abgeschaltet (vom Nutzer bestätigt).
 
-Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des FTDX10 (USB), SunSDR2 PRO (LAN). Alles hängt an einem Windows-PC, Bedienung auch aus der Ferne.
+Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo, RSP1 oder RSP2pro am HF-Abgriff des FTDX10 (USB), SunSDR2 PRO (LAN). Alles hängt an einem Windows-PC, Bedienung auch aus der Ferne.
 
 ## 2. Stand
 
@@ -26,12 +28,15 @@ Geräte: RX888 mk2 (USB), Yaesu FTDX10 (USB), RSPduo oder RSP1 am HF-Abgriff des
 | FTDX10: CAT, PTT, Leistung | fertig | nachgebautes Gerät an Pseudo-Schnittstelle |
 | FTDX10: PC-Mikrofon, DAX/TCI-Audio | fertig | nachgebaut; Windows-Soundausgabe nur übersetzt |
 | FTDX10: CW (Text und Taste) | fertig | nachgebaut; DTR-Leitung unter Windows nur übersetzt |
-| RSPduo/RSP1/1A/1B | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
+| RSPduo/RSP1/1A/1B/RSP2(pro) | fertig | Ablauf mit Attrappe; DLL-Aufrufe nur übersetzt |
 | Icom IC-7300, IC-7851, IC-7800: CI-V, PTT, Leistung, CW, Audio | fertig, Senden ab Werk aus | nachgebautes Gerät `test/icom.py`, `rig/icom_test.go`; Windows-Schnittstelle nur übersetzt |
 | Icom als Empfänger (Wasserfall und Ton vom Gerät, `ic7300-rx`) | fertig | nachgebautes Gerät `test/icom.py`, `rig/scope_test.go`, `flex/direct_test.go`; Windows-Aufnahme nur übersetzt; Pegel des Wasserfalls geschätzt; IC-7800 ohne Wasserfall |
 | SunSDR2 PRO, Empfang | fertig | nachgebautes Gerät `test/sunsdr.py` |
 | SunSDR2 PRO, Senden | fertig, ab Werk aus | nachgebautes Gerät `test/sunsdr_tx.py`, siehe Abschnitt 3 |
 | Fenster (`app/`, Qt 6, C++) | fertig | `app/test_app.cpp` unter Windows mit simuliertem Empfänger |
+| Airspy HF+ und Discovery | fertig | nachgebaute Bibliothek; echte DLL nur geladen. Annahme, nicht belegt: Zuordnung der Board-ID zum Modell (nur Vorzug, keine Sperre) |
+| KiwiSDR und Web-888 als RX-Antenne | fertig | `flex/remote_test.go`, echte Server im Internet |
+| Weltkarte, Geräteschalter | fertig | `app/test_app.cpp`, `directory/`, echte Listen |
 | OpenWebRX als Web-888 | fertig | echte Server im Internet, `test/owrx.py` |
 | Web-888-Zugang für echte Flex-Nutzer (Port 8073) | fertig | `test/kiwi.py` |
 
@@ -48,6 +53,7 @@ Erledigt am 25.12.2026 (vom Nutzer freigegeben):
 3. Pakete mit solsdr (a811e1a) verglichen: Config-Block, TX-Kopf, Q/I-Reihenfolge, Befehlskopf und Sendereihenfolge stimmen. Die Einschaltfolge weicht nur bei externer Referenz (0x1D), Byte 18 von 0x05 (0x82 statt 0x02), Mikrofonquelle (0x21), Abtastratenindex und Drive (0 statt 128) ab. Das Stillepaket beim Empfang wurde nicht verglichen.
 
 4. Sendetest `test/sunsdr_tx.py` (Reihenfolge der Befehle, Takt, Ton und Seitenband, CW, Zeitgrenze, falsche und fehlende Bestätigung, Verbindungsabbruch, Programmende), Sperre in `main.go` aufgehoben, Schalter beschrieben.
+5. Sendetakt (25.12.2026, ExpertSDR3 am echten Gerät mitgeschnitten): Beim Senden schickt das Gerät alle 5,12 ms ein leeres Paket, `transmit()` beantwortet jedes mit gleicher Nummer. Die eigene Uhr der ersten Fassung ergab über WireGuard ein kaputtes FT8-Signal. Am echten Gerät noch zu bestätigen. `Diagnose Senden.bat` nimmt Ton, I/Q und Zeiten auf (`sunsdr/record.go`).
 5. Für MOX zählt nur noch eine Antwort mit dem Befehlscode von MOX; Empfang muss zweimal bestätigt sein. **Angenommen, nicht belegt:** dass das echte Gerät den Code in Byte 2 wiederholt (solsdr und ArtemisSDR prüfen es nicht, nur solsdrs Nachbau tut es). Wenn nicht, bricht jedes Senden sofort ab und das Protokoll zeigt „unerwartete Antwort auf Befehl 06“ mit den Bytes; dann `confirm` anpassen.
 
 Offen: der erste Versuch am echten Gerät, an der Dummy-Load.
@@ -65,6 +71,9 @@ Offene Sicherheitsfragen beim SunSDR:
 - `test/nanny.py` schwankt auf langsamen Rechnern aus demselben Grund (CW, Pegel des RX888). Die Audio-Aussetzer kamen vom simulierten SDRplay, der fast 90 % der Echtzeit brauchte (behoben am 25.12.2026). Mit echten Geräten kann derselbe Effekt auftreten, wenn der zweite Empfänger mehr als etwa 32 ms zu spät liefert (`slack` in `flex/source.go`).
 - TUNE, Sende-Messwerte (Leistung, SWR, ALC) und Tuner fehlen. Der FTDX10 liefert Messwerte über `RM`: 4 = ALC, 5 = PO, 6 = SWR. Der SunSDR liefert nur eine ungeeichte Vorwärtsleistung.
 - Eine Sendesperre an den Bandgrenzen wird nicht gebraucht (Entscheidung des Nutzers, 25.12.2026).
+- SunSDR2 PRO: Empfang am echten Gerät geprüft (25.12.2026, auch über WireGuard, geänderte Ports, `sunsdr/live_test.go`). Vor dem ersten Senden an der Dummy-Load messen: An welcher Buchse kommt die Leistung bei `sunsdr-ant` 1 und 2 heraus (0x15 ist nur beim Empfang gemessen, beim DX gelten beim Senden andere Werte)? Was tut das Gerät, wenn die Verbindung beim Senden abreißt? Beantwortet es 0x18 beim Senden (nur dann bemerkt SDR-Nanny den Abriss nach 2 s)? Reicht der Puffer für Sende-Audio über VPN?
+- Icom über LAN (gewünscht am 25.12.2026 für IC-7851, IC-7800 und IC-7300 mk1): noch nicht begonnen. IC-7851 und IC-7800 (ab Firmware 3.00) haben den Server eingebaut, der IC-7300 mk1 hat keinen Netzwerkanschluss und braucht einen PC am USB. Quellen: `~/knowledge/proto/civ.md`. Eigenes Netzwerkprotokoll mit Anmeldung statt CI-V über USB; Modelle klären, Protokoll recherchieren, Kennwort nie einchecken.
+- OpenWebRX von der Weltkarte läuft weiter über Port 8074 und einen Eintrag in AetherSDR; es könnte wie die KiwiSDR eine echte RX-Antenne werden.
 - WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
 
 Dem Nutzer vorgeschlagene Ideen für besseren Empfang, noch nicht entschieden:
@@ -84,10 +93,12 @@ Go-Modul `rx888flex` (alter Projektname), nur Standardbibliothek, kein cgo.
 | `main.go`, `web.go`, `web.html` | Einstellungen, Zusammenbau, Statusseite |
 | `app/` | das Fenster (C++, Qt 6); startet den Funkteil als Kindprozess |
 | `app.go`, `settings/` | Gegenstelle des Fensters; Beschreibung der Einstellungen, Schreiben der `sdr-nanny.conf` |
-| `flex/` | Flex-Server. `source.go` Empfänger = RX-Antenne, `trx.go` Sender = TX-Antenne und PTT, `session.go` Befehle, `pan.go` Panadapter, `cw.go` CW-Geber, `txaudio.go` Sende-Audio (UDP 4991), `vita.go` Pakete, `net.go` Discovery, `kiwi.go` Web-888-Server, `owrx.go` OpenWebRX-Übersetzer |
+| `flex/` | Flex-Server. `source.go` Empfänger = RX-Antenne, `trx.go` Sender = TX-Antenne und PTT, `session.go` Befehle, `pan.go` Panadapter, `cw.go` CW-Geber, `txaudio.go` Sende-Audio (UDP 4991), `vita.go` Pakete, `net.go` Discovery, `kiwi.go` Web-888-Server, `owrx.go` OpenWebRX-Übersetzer, `remote.go` KiwiSDR/Web-888 als RX-Antenne |
 | `dsp/` | Kanalbildung über eine große FFT, Demodulation, Spektren |
 | `rx888/`, `firmware/` | USB-Treiber (WinUSB, CyUSB3) und FX3-Firmware |
 | `sdrplay/` | SDRplay-API 3.15 zur Laufzeit geladen; `iq.go` I/Q → reelles Signal |
+| `airspyhf/`, `app/airspyhf/` | Airspy HF+: Aufrufe der `airspyhf.dll`; deren Quelltext (BSD-3) |
+| `devices.go`, `directory/` | Geräteschalter; Listen der Empfänger im Internet |
 | `sunsdr/` | Netzwerktreiber, Hochtaster, Modulator |
 | `rig/` | FTDX10: CAT, CW-Leitung |
 | `sound/` | Ausgabe auf die USB-Soundkarte (waveOut) |
@@ -164,7 +175,7 @@ python3 test/client.py; python3 test/kiwi.py
 
 Unter Linux läuft das Programm nur mit `-sim` und dem SunSDR; die USB-Treiber gibt es nur für Windows.
 
-Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite), 8074 ff. (OpenWebRX), UDP 50001 und 50002 (SunSDR). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
+Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite), 8074 ff. (OpenWebRX), UDP 50001 und 50002 (SunSDR, einstellbar). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
 
 Vorschlag für den Anfang: `git init`, alles einchecken, `fertig/` ausnehmen.
 

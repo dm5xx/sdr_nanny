@@ -3,6 +3,7 @@ package settings
 import (
 	"strings"
 
+	"rx888flex/airspyhf"
 	"rx888flex/rig"
 )
 
@@ -32,6 +33,8 @@ type Field struct {
 // Group is one device or topic.
 type Group struct {
 	Title, Note string
+	Switch      string // the option that switches the device on; empty: not a device
+	Connection  string // the option that used to do so, and still does without a switch
 	Fields      []Field
 }
 
@@ -51,8 +54,7 @@ const txNote = "Vor dem ersten Senden: Empfänger sicher von der Antenne trennen
 // Groups lists everything the window can set.
 func Groups() []Group {
 	g := []Group{
-		{Title: "RX888", Note: "RX888 mk2 an USB 3: die ganze Kurzwelle auf einmal.", Fields: []Field{
-			{Key: "rx888", Label: "RX888 benutzen", Kind: Switch, Help: "Fehlt das Gerät, sucht das Programm weiter."},
+		{Title: "RX888", Switch: "rx888", Note: "RX888 mk2 an USB 3: die ganze Kurzwelle auf einmal.", Fields: []Field{
 			{Key: "rx888-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-30 bis 34 oder auto. Im Betrieb stellst du sie in der Übersicht."},
 			{Key: "rx888-6m", Label: "Empfang bis 60 MHz", Kind: Switch, Help: "Doppelte Abtastrate und doppelte Rechenlast."},
 			{Key: "rx888-trim", Label: "Pegelkorrektur", Unit: "dB", Help: "Verschiebt S-Meter und Panadapter."},
@@ -61,14 +63,24 @@ func Groups() []Group {
 			{Key: "rx888-bias", Label: "Fernspeisung (Bias-T)", Kind: Switch, Help: "Legt Gleichspannung auf den HF-Eingang. Nur einschalten, wenn dort eine aktive Antenne hängt."},
 			{Key: "rx888-firmware", Label: "Andere Firmware-Datei", Help: "Leer: die eingebaute."},
 		}},
-		{Title: "SDRplay", Note: "RSPduo oder RSP1 am HF-Abgriff des FTDX10. Braucht die SDRplay-API 3.15.", Fields: []Field{
-			{Key: "sdrplay", Label: "Gerät", Kind: Text, Options: opts("|nicht benutzt", "auto|automatisch", "duo|RSPduo", "rsp1|RSP1"), Help: "Oder die Seriennummer."},
-			{Key: "sdrplay-ant", Label: "Eingang des RSPduo", Kind: Choice, Options: opts("A|A (50 Ohm)", "B|B (50 Ohm)", "HiZ|HiZ")},
+		{Title: "SDRplay", Switch: "sdrplay-on", Connection: "sdrplay", Note: "RSPduo, RSP1 oder RSP2/RSP2pro am HF-Abgriff des FTDX10. Braucht die SDRplay-API 3.15.", Fields: []Field{
+			{Key: "sdrplay", Label: "Gerät", Kind: Text, Options: opts("|automatisch", "duo|RSPduo", "rsp1|RSP1", "rsp2|RSP2 / RSP2pro"), Help: "Oder die Seriennummer."},
+			{Key: "sdrplay-ant", Label: "Eingang (RSPduo, RSP2)", Kind: Choice, Options: opts("A|A (50 Ohm)", "B|B (50 Ohm)", "HiZ|HiZ")},
 			{Key: "sdrplay-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-40 bis 40 oder auto."},
 			{Key: "sdrplay-trim", Label: "Pegelkorrektur", Unit: "dB"},
 			{Key: "sdrplay-ppm", Label: "Frequenzkorrektur", Unit: "ppm"},
 		}},
-		{Title: "FTDX10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{
+	}
+	for _, m := range airspyhf.Models {
+		g = append(g, Group{Title: m.Name, Switch: m.Key, Note: "An USB, 9 kHz bis 31 MHz, 660 kHz davon auf einmal. Noch nie an einem echten Gerät erprobt.", Fields: []Field{
+			{Key: m.Key + "-serial", Label: "Seriennummer", Help: "Nur nötig, wenn mehrere angesteckt sind. Leer: das Modell entscheidet."},
+			{Key: m.Key + "-gain", Label: "Verstärkung beim Start", Unit: "dB", Help: "-48 bis 6 in Schritten von 6 oder auto. Über 0 mit Vorverstärker."},
+			{Key: m.Key + "-trim", Label: "Pegelkorrektur", Unit: "dB", Help: "Verschiebt S-Meter und Panadapter."},
+			{Key: m.Key + "-ppm", Label: "Frequenzkorrektur", Unit: "ppm"},
+		}})
+	}
+	g = append(g, []Group{
+		{Title: "FTDX10", Switch: "ftdx10-on", Connection: "ftdx10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{
 			{Key: "ftdx10", Label: "CAT-Schnittstelle", Kind: Serial, Help: "Der „Enhanced COM Port“ aus dem Geräte-Manager."},
 			{Key: "ftdx10-cat-rate", Label: "CAT-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "115200"), Help: "Wie im Menü des FTDX10."},
 			{Key: "ftdx10-tx", Label: "Senden erlauben", Kind: Switch, Transmit: true, Help: "Aus: Das Gerät folgt nur."},
@@ -77,8 +89,12 @@ func Groups() []Group {
 			{Key: "ftdx10-audio-gain", Label: "Pegel des Sende-Audios", Unit: "dB"},
 			{Key: "ftdx10-cw", Label: "CW-Tastung", Kind: Serial, Help: "Der „Standard COM Port“ aus dem Geräte-Manager."},
 		}},
-		{Title: "SunSDR2 PRO", Note: "Im Netzwerk, ExpertSDR muss geschlossen sein. " + txNote, Fields: []Field{
-			{Key: "sunsdr", Label: "Gerät", Kind: Text, Options: opts("|nicht benutzt", "auto|automatisch suchen"), Help: "Oder die IP-Adresse des Geräts."},
+		{Title: "SunSDR2 PRO", Switch: "sunsdr-on", Connection: "sunsdr", Note: "Im Netzwerk, ExpertSDR muss geschlossen sein. " + txNote, Fields: []Field{
+			{Key: "sunsdr", Label: "Gerät", Kind: Text, Options: opts("|automatisch suchen"), Help: "Oder die IP-Adresse des Geräts."},
+			{Key: "sunsdr-port", Label: "Port für Befehle", Help: "UDP, ab Werk 50001. Nur ändern, wenn er am Gerät geändert ist."},
+			{Key: "sunsdr-data-port", Label: "Port für Daten", Help: "UDP, ab Werk 50002."},
+			{Key: "sunsdr-ant", Label: "Antennenbuchse", Kind: Choice, Options: opts("1", "2"), Help: "Zum Senden immer diese. Zum Empfang beim Start, danach in AetherSDR SUNSDR-1 oder SUNSDR-2 wählen."},
+			{Key: "sunsdr-ppm", Label: "Frequenzkorrektur", Unit: "ppm", Help: "Positiv, wenn der Takt zu schnell läuft, also Sender zu tief erscheinen."},
 			{Key: "sunsdr-gain", Label: "Abschwächer/Vorverstärker", Unit: "dB", Kind: Choice, Options: opts("-20", "-10", "0", "10")},
 			{Key: "sunsdr-trim", Label: "Pegelkorrektur", Unit: "dB"},
 			{Key: "sunsdr-extref", Label: "Externe 10-MHz-Referenz", Kind: Switch, Help: "Nur einschalten, wenn sie angeschlossen ist."},
@@ -87,14 +103,14 @@ func Groups() []Group {
 			{Key: "sunsdr-power", Label: "Sendeleistung beim Start", Unit: "%"},
 			{Key: "sunsdr-audio-gain", Label: "Pegel des Sende-Audios", Unit: "dB"},
 		}},
-	}
+	}...)
 	for _, m := range rig.IcomModels {
 		k := strings.ToLower(m.Name)
 		cw := opts("|nicht benutzt")
 		if m.HasUSBKey {
 			cw = append(cw, opts("DTR|DTR der CI-V-Schnittstelle", "RTS|RTS der CI-V-Schnittstelle")...)
 		}
-		g = append(g, Group{Title: m.Name, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: []Field{
+		g = append(g, Group{Title: m.Name, Switch: k + "-on", Connection: k, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: []Field{
 			{Key: k, Label: "CI-V-Schnittstelle", Kind: Serial},
 			{Key: k + "-rate", Label: "CI-V-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "57600", "115200"), Help: "Wie im Gerätemenü."},
 			{Key: k + "-addr", Label: "CI-V-Adresse", Help: "Hexadezimal. Leer: die Adresse ab Werk."},
@@ -111,6 +127,7 @@ func Groups() []Group {
 		{Key: "name", Label: "Name des Radios", Help: "So heißt es in AetherSDR."},
 		{Key: "call", Label: "Rufzeichen", Help: "Meldet das Radio an AetherSDR."},
 		{Key: "slices", Label: "Höchste Zahl der Slices", Kind: Choice, Options: opts("1", "2", "3", "4", "5", "6", "7", "8")},
+		{Key: "kiwi", Label: "KiwiSDR und Web-888", Help: "RX-Antennen aus dem Internet: NAME@Adresse, mit Komma getrennt. Leichter geht es auf der Weltkarte."},
 		{Key: "openwebrx", Label: "OpenWebRX-Empfänger", Help: "Adressen, mit Komma getrennt. Jeder erscheint als Web-888 ab Port 8074."},
 		{Key: "announce", Label: "AetherSDR über VPN", Help: "IP-Adressen von Rechnern außerhalb des eigenen Netzes, mit Komma getrennt."},
 		{Key: "ip", Label: "Nur diese eigene IP-Adresse", Help: "Leer: alle Netzwerke."},

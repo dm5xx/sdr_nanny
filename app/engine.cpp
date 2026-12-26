@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 
 static constexpr int stopLimit = 10000; // ms; the program itself gives the radios 5 s
+static constexpr int lookupTime = 60000; // ms; it gives the internet 40 s
 
 Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move(a)) {
     program = qEnvironmentVariable("SDR_NANNY_ENGINE", QCoreApplication::applicationDirPath() + "/sdr-nanny-engine.exe");
@@ -17,6 +18,20 @@ Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move
             finished();
         }
     });
+    connect(&lookup, &QProcess::finished, this, [this] {
+        lookupLimit.stop();
+        auto o = QJsonDocument::fromJson(lookup.readAllStandardOutput()).object();
+        if (o.isEmpty())
+            o["Error"] = tr("Die Listen lassen sich nicht laden.");
+        emit directoryRead(o);
+    });
+    connect(&lookup, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            emit directoryRead({{"Error", tr("%1 lässt sich nicht starten: %2").arg(program, lookup.errorString())}});
+    });
+    lookupLimit.setSingleShot(true);
+    lookupLimit.setInterval(lookupTime);
+    connect(&lookupLimit, &QTimer::timeout, &lookup, &QProcess::kill);
     impatience.setSingleShot(true);
     impatience.setInterval(stopLimit);
     connect(&impatience, &QTimer::timeout, this, [this] {
@@ -27,6 +42,9 @@ Engine::Engine(QStringList a, QObject *parent) : QObject(parent), args(std::move
 
 Engine::~Engine() {
     process.disconnect(this);
+    lookup.disconnect(this);
+    lookup.kill(); // reads only; its cache file is replaced in one step
+    lookup.waitForFinished(2000);
     if (running()) {
         stop();
         if (!process.waitForFinished(stopLimit))
@@ -87,6 +105,14 @@ void Engine::finished() {
         error = tr("Das Funkprogramm ist nicht ordentlich beendet worden (Code %1). Bitte an den Geräten nachsehen, ob sie auf Empfang sind. "
                    "Das Protokoll zeigt die letzten Meldungen.").arg(process.exitCode());
     emit stopped(error);
+}
+
+void Engine::directory(bool fresh) {
+    if (lookup.state() != QProcess::NotRunning)
+        return;
+    lookup.start(program, QStringList{fresh ? "-directory=new" : "-directory=cached"} + args);
+    lookup.closeWriteChannel();
+    lookupLimit.start();
 }
 
 QByteArray Engine::call(const QString &option, const QByteArray &input, QString *error) const {

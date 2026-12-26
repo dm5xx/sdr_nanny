@@ -35,7 +35,7 @@ async function tick(){try{const i=await(await fetch('/api/info')).json();
 $('name').textContent=i.Name;$('state').textContent=i.Online?'Bereit. In AetherSDR „'+i.Name+'“ auswählen.':'Kein Empfänger eingeschaltet. AetherSDR sieht das Radio erst, wenn einer da ist.';$('state').className=i.Online?'ok':'bad';
 for(const r of i.Sources){const c=card(r),q=c.q,p=c.prev;q('.st').textContent=r.State||'suche …';q('.st').className='st '+(r.Online?'ok':'');
 q('.pk').textContent=r.Online?r.PeakDBFS.toFixed(0)+' dBFS':'–';const b=p?r.Blocks-p.Blocks:0,l=p?r.Lost-p.Lost:0;q('.lo').textContent=b>0?(100*l/b).toFixed(1)+' %':'–';
-q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent='Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
+q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent=r.Remote?'Empfänger im Internet; ein Platz dort wird nur beim Zuhören belegt.':'Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
 if(Date.now()>c.hold){q('.ga').value=r.Gain;q('.gv').textContent=r.Gain+' dB';q('.au').checked=r.AutoGain}}
 $('trxs').hidden=!i.TRX;const t=[];for(const x of i.TRX||[]){t.push(x.Name+': '+x.State+(x.TX?'':' (Senden gesperrt)'));if(x.Mic)t.push(x.Mic);for(const h of x.Hints||[])t.push('⚠ '+h)}list($('tx'),t,'–');
 list($('sl'),i.Slices,'Keine');list($('cl'),i.Clients,'Noch keine');

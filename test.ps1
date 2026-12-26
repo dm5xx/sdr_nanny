@@ -30,10 +30,11 @@ if (-not $SkipApp) {
         $env:SDR_NANNY_ENGINE = "$PSScriptRoot\app\build\sdr-nanny-engine.exe"
         go build -o $env:SDR_NANNY_ENGINE .
         if ($LASTEXITCODE -ne 0) { return }
-        # Two halves at the same time; each test has its own port and configuration.
-        $halves = @("formats", "receivesAndSetsGain", "showsSlices"), @("savesAndRestarts", "repairsABadConfiguration", "closesWhileStopped", "tellsWhenTheEngineFailsToEnd", "asksBeforeLosingChanges")
+        # Three parts at the same time; each test has its own port and configuration.
+        # Two at a time: each one simulates a whole RX888, that is about three cores.
+        $parts = @("formats", "isDarkUnlessSwitchedOff", "antennaNames", "ownAddresses", "receivesAndSetsGain", "showsSlices", "switchesDevices", "choosesOnTheMap"), @("savesAndRestarts", "repairsABadConfiguration", "closesWhileStopped", "tellsWhenTheEngineFailsToEnd", "asksBeforeLosingChanges")
         $runs = for ($i = 0; $i -lt 2; $i++) {
-            Start-Process app\build\test_app.exe -ArgumentList ($halves[$i] + "-o", "app\build\test$i.txt,txt") -PassThru -NoNewWindow
+            Start-Process app\build\test_app.exe -ArgumentList ($parts[$i] + "-o", "app\build\test$i.txt,txt") -PassThru -NoNewWindow
         }
         $runs | ForEach-Object { $null = $_.Handle; $_.WaitForExit() }
         Get-Content app\build\test0.txt, app\build\test1.txt | Select-String "^(FAIL|Totals)|Loc:|Actual|Expected"

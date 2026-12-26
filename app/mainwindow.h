@@ -5,7 +5,9 @@
 #include <QPushButton>
 #include <QStackedWidget>
 
+#include "devicespage.h"
 #include "engine.h"
+#include "mappage.h"
 #include "overview.h"
 #include "settingspage.h"
 
@@ -14,6 +16,7 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(const QStringList &args);
     void raiseWindow();
+    enum Page { Home, Devices, Map, Settings, Log };
     void open(int page);
 
     // Asks yes or no; the tests replace it.
@@ -41,6 +44,8 @@ private:
     Pill *state;
     QStackedWidget *pages;
     Overview *overview;
+    DevicesPage *devices;
+    MapPage *map;
     SettingsPage *settings;
     QPlainTextEdit *log;
 };

@@ -1,4 +1,4 @@
-"""Copies the DLLs and plugins sdr-nanny.exe needs from MSYS2 next to it, with the licences of their packages.
+"""Copies the DLLs and plugins sdr-nanny.exe and airspyhf.dll need from MSYS2 next to it, with the licences of their packages.
 
     python packaging/deploy.py <folder with sdr-nanny.exe> <ucrt64 folder>
 
@@ -21,7 +21,7 @@ def imports(path):
     return re.findall(r"DLL Name: (\S+)", text)
 
 
-todo = [os.path.join(out, "sdr-nanny.exe")]
+todo = [p for p in (os.path.join(out, n) for n in ("sdr-nanny.exe", "airspyhf.dll")) if os.path.exists(p)]
 for p in PLUGINS:
     target = os.path.join(out, p)
     os.makedirs(os.path.dirname(target), exist_ok=True)

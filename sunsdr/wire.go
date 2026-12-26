@@ -13,14 +13,15 @@ const (
 	magicPRO = 0x01
 	magicDX  = 0x32
 
-	ctrlPort   = 50001 // commands; our own port has to be the same one
-	streamPort = 50002 // samples, both ways
+	CtrlPort   = 50001 // commands, as delivered; our own port has to be the same one
+	StreamPort = 50002 // samples, both ways
 
 	opOff       = 0x02
 	opPreamp    = 0x05
 	opMOX       = 0x06
 	opCompanion = 0x08
 	opFreq      = 0x09
+	opAntenna   = 0x15 // measured on a PRO, receiving: 1 and 2 are the HF sockets, 0 and 3 none
 	opDrive     = 0x17
 	opAlive     = 0x18
 
@@ -45,7 +46,7 @@ func unhex(s string) []byte {
 
 // initSequence brings the radio up: one receiver at 312.5 kS/s. extRef selects
 // an external 10 MHz reference, which has to be connected then.
-func initSequence(extRef bool) [][]byte {
+func initSequence(extRef bool, antenna int) [][]byte {
 	var o [][]byte
 	for _, s := range []string{
 		"01ff1d00040000000000010000000000000000000000",
@@ -64,7 +65,11 @@ func initSequence(extRef bool) [][]byte {
 		"01ff27001000000000000100000000000000dc460300b6d20000dc460300b6d20000",
 		"01ff22000c00000000000100000000000000000000000084d71700000000",
 	} {
-		o = append(o, unhex(s))
+		p := unhex(s)
+		if p[2] == opAntenna {
+			p[18] = byte(antenna)
+		}
+		o = append(o, p)
 	}
 	if extRef {
 		o[0][18] = 1
@@ -77,7 +82,7 @@ func initSequence(extRef bool) [][]byte {
 func config(tx bool) []byte {
 	b := unhex("01ff20003400000000000100000000000000010000000100000001000000000000006400000000000000000000001e000000bc02000007000000640000002c01000064000000")
 	if tx {
-		b[18] = 0
+		b[18], b[26] = 0, 0 // as ExpertSDR3 sends it to a PRO, recorded 2026-12-25
 	}
 	return b
 }

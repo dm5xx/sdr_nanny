@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -140,7 +141,7 @@ func (f *File) Save(path string, check func(path string) error) error {
 	defer os.Remove(tmp)
 	w, err := os.Create(tmp)
 	if err != nil {
-		return err
+		return blocked(path, err)
 	}
 	_, err = w.WriteString(f.Text())
 	if err == nil {
@@ -154,7 +155,24 @@ func (f *File) Save(path string, check func(path string) error) error {
 			return errors.New(strings.ReplaceAll(err.Error(), tmp, path))
 		}
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return blocked(path, err)
+	}
+	return nil
+}
+
+// blocked explains a refused write. The ransomware protection of Windows answers
+// "file not found" when an unknown program creates a file in Documents or on the desktop.
+func blocked(path string, err error) error {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("Windows lässt das Programm in %s nicht schreiben. Den ganzen Ordner des Programms an einen anderen Ort legen, zum Beispiel C:\\sdr-nanny, "+
+			"oder sdr-nanny-engine.exe im Ransomware-Schutz von Windows zulassen. (%w)", filepath.Dir(path), err)
+	case errors.Is(err, os.ErrPermission):
+		return fmt.Errorf("%s lässt sich nicht schreiben: Datei oder Ordner ist schreibgeschützt, in einem anderen Programm geöffnet "+
+			"oder vom Ransomware-Schutz von Windows gesperrt. (%w)", path, err)
+	}
+	return fmt.Errorf("%s lässt sich nicht schreiben: %w", path, err)
 }
 
 // Normal makes the spellings of a switch comparable; def is the default of that option.

@@ -1,30 +1,24 @@
-package sunsdr
+package dsp
 
 import "math"
 
-// Out is the rate of the real stream handed to the receiver chain. The
-// radio's tuned frequency sits at a quarter of it.
-const Out = 7.68e6
+const upTaps = 16
 
-const (
-	upNum  = 3072 // Out / RXRate = 3072/125
-	upDen  = 125
-	upTaps = 16
-)
-
-// upsampler turns the radio's complex stream into that real one. Its images
-// fall outside the band the radio delivers, where nobody listens; it only has
-// to be flat inside.
-type upsampler struct {
-	taps  [][upTaps]float32
-	i, q  []float32
-	phase int
-	quad  int
-	out   []int16
+// RealUp turns the narrow complex stream of a tuner into the real one the
+// receivers work on, num/den times as fast, with the tuned frequency at a
+// quarter of the new rate. Its images fall outside the band the tuner delivers,
+// where nobody listens; it only has to be flat inside.
+type RealUp struct {
+	num, den int
+	taps     [][upTaps]float32
+	i, q     []float32
+	phase    int
+	quad     int
+	out      []int16
 }
 
-func newUpsampler() *upsampler {
-	u := &upsampler{taps: make([][upTaps]float32, upNum), i: make([]float32, upTaps-1), q: make([]float32, upTaps-1)}
+func NewRealUp(num, den int) *RealUp {
+	u := &RealUp{num: num, den: den, taps: make([][upTaps]float32, num), i: make([]float32, upTaps-1), q: make([]float32, upTaps-1)}
 	i0 := func(x float64) float64 {
 		s, t := 1.0, 1.0
 		for k := 1; k < 30; k++ {
@@ -38,7 +32,7 @@ func newUpsampler() *upsampler {
 		var sum float64
 		var h [upTaps]float64
 		for k := range h {
-			x := float64(k) - (upTaps/2 - 1) - float64(p)/upNum
+			x := float64(k) - (upTaps/2 - 1) - float64(p)/float64(num)
 			w := 1 - x*x/(upTaps/2)/(upTaps/2)
 			h[k] = i0(beta*math.Sqrt(max(w, 0))) / i0(beta)
 			if x != 0 {
@@ -53,8 +47,8 @@ func newUpsampler() *upsampler {
 	return u
 }
 
-// run takes samples scaled to 16 bits; the result is valid until the next call.
-func (u *upsampler) run(i, q []float32) []int16 {
+// Run takes samples scaled to 16 bits; the result is valid until the next call.
+func (u *RealUp) Run(i, q []float32) []int16 {
 	u.i, u.q = append(u.i, i...), append(u.q, q...)
 	out := u.out[:0]
 	n := 0
@@ -77,8 +71,8 @@ func (u *upsampler) run(i, q []float32) []int16 {
 		}
 		u.quad = (u.quad + 1) & 3
 		out = append(out, int16(min(max(v+copysign(.5, v), -32768), 32767)))
-		if u.phase += upDen; u.phase >= upNum {
-			u.phase -= upNum
+		if u.phase += u.den; u.phase >= u.num {
+			u.phase -= u.num
 			n++
 		}
 	}

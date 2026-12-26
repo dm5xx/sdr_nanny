@@ -67,7 +67,7 @@ void SourceCard::show(const QJsonObject &s) {
     if (text.isEmpty())
         text = tr("sucht …");
     if (direct)
-        text += tr("\nVerstärkung am Gerät einstellen.");
+        text += s["Remote"].toBool() ? tr("\nEin Platz dort wird nur beim Zuhören belegt.") : tr("\nVerstärkung am Gerät einstellen.");
     state->setText(text);
     controls->setVisible(!direct);
     const double db = s["PeakDBFS"].toDouble();
@@ -105,7 +105,7 @@ Overview::Overview() {
     noticeButtons = new QWidget;
     auto h = new QHBoxLayout(noticeButtons);
     h->setContentsMargins(0, 6, 0, 0);
-    auto fix = new QPushButton(tr("Einstellungen öffnen")), again = new QPushButton(tr("Neu starten"));
+    auto fix = noticeFix = new QPushButton, again = new QPushButton(tr("Neu starten"));
     fix->setObjectName("primary");
     h->addWidget(fix);
     h->addWidget(again);
@@ -140,7 +140,8 @@ Overview::Overview() {
     clear({});
 }
 
-void Overview::clear(const QString &error) {
+void Overview::clear(const QString &error, const QString &fix) {
+    noticeFix->setText(fix);
     qDeleteAll(sources);
     sources.clear();
     showTRX({});

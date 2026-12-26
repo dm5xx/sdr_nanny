@@ -34,6 +34,12 @@ type txAudio struct {
 	gain  float32
 	delay time.Duration // audio still on its way to the transmitter at unkey
 
+	// about the current transmission, for the log; guarded by Server.mu
+	began     time.Time
+	got, lost int     // packets played and refused
+	why       string  // of the last one refused
+	peak      float32 // before the limiter
+
 	// only the UDP reader touches these
 	dec    *opus.Decoder
 	decFor *session
@@ -81,6 +87,14 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 	s.mu.Lock()
 	x, t := s.txBy, s.txT
 	ok := x != nil && t != nil && t.mic != nil && x.peer.Equal(from) && id&^1 == x.txStream() && (pcc == pccOpus && !x.txDax && x.mic == "PC" || pcc != pccOpus && x.txDax && x.daxTx == 2)
+	if x != nil && t != nil && t.mic != nil && x.peer.Equal(from) {
+		if ok {
+			t.mic.got++
+		} else {
+			t.mic.lost++
+			t.mic.why = refusal(x, id, pcc)
+		}
+	}
 	s.mu.Unlock()
 	if !ok {
 		return
@@ -121,14 +135,53 @@ func (s *Server) txPacket(b []byte, from net.IP) {
 	default:
 		return
 	}
+	var peak float32
 	y := make([]float32, len(pcm))
 	for i, v := range pcm {
 		if v != v || v > 8 || v < -8 { // never send garbage on the air
 			v = 0
 		}
 		y[i] = v * a.gain
+		peak = max(peak, y[i], -y[i])
 	}
+	s.mu.Lock()
+	a.peak = max(a.peak, peak)
+	s.mu.Unlock()
 	a.out.Write(y)
+}
+
+// refusal says in the user's words why a packet of transmit audio is not played.
+func refusal(x *session, id uint32, pcc uint16) string {
+	switch {
+	case id&^1 != x.txStream():
+		return "er gehört zu einem anderen Datenstrom"
+	case pcc == pccOpus && x.txDax:
+		return "Ton kommt vom Mikrofon, in AetherSDR ist aber DAX eingeschaltet"
+	case pcc == pccOpus:
+		return "Ton kommt vom Mikrofon, als Quelle ist aber " + x.mic + " statt PC gewählt"
+	case !x.txDax:
+		return "Ton kommt von einem Digimode-Programm, in AetherSDR ist aber DAX beim Senden aus"
+	}
+	return "ein anderes AetherSDR hat den DAX-Sendekanal"
+}
+
+// report tells after a transmission what became of the audio; the caller holds Server.mu.
+func (a *txAudio) report(name string) {
+	if a.began.IsZero() {
+		return
+	}
+	sec := time.Since(a.began).Seconds()
+	a.began = time.Time{}
+	switch {
+	case a.got == 0 && a.lost == 0:
+		log.Printf("[%s] Sendung %.1f s: AetherSDR hat keinen Ton geschickt", name, sec)
+	case a.got == 0:
+		log.Printf("[%s] Sendung %.1f s: Ton verworfen, %s", name, sec, a.why)
+	case a.peak == 0:
+		log.Printf("[%s] Sendung %.1f s: %d Tonpakete, aber alle still", name, sec, a.got)
+	default:
+		log.Printf("[%s] Sendung %.1f s: %d Tonpakete, Spitze %.0f dBFS", name, sec, a.got, 20*math.Log10(float64(a.peak)))
+	}
 }
 
 // upsampler doubles the rate, 24 to 48 kHz, flat to about 9 kHz.

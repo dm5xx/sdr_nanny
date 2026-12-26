@@ -8,6 +8,14 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
 `POST /api/gain`; the same port serves the Web-888/KiwiSDR protocol (`flex/kiwi.go`). `flex/owrx.go` translates OpenWebRX.
 
+Switched on or not: every device has a switch option (`toggle` in `devices.go`, three states). Unset means on if its connection is
+configured (old files), RX888: off (on with `-sim`). `check` empties the options of a device that is off; "no receiver" is an error of
+`run`, not of `check`, so that the window can save such a file. `settings.Group.Switch`/`Connection` tell the window.
+
+Receivers on the internet: `directory/` reads three public lists (`-directory=cached|new`, JSON for the map; cache in
+`%LocalAppData%\SDR-Nanny`, 10 min). A KiwiSDR/Web-888 (`kiwi = NAME@url`) is `flex/remote.go`: a `Direct` source plus a receive-only
+`TRX` that follows a slice; it occupies a place there only while somebody listens and respects `ext_api = 0`. OpenWebRX goes into `openwebrx`.
+
 ## Window (app/, C++20 with Qt 6 Widgets; user decision 2026-12-25: native Qt app, no browser, no plain Win32)
 
 `sdr-nanny.exe` (window) starts `sdr-nanny-engine.exe` (this Go program) as a hidden child with `-app`: JSON lines, commands on
@@ -16,13 +24,14 @@ so a crash of the window also puts every radio on receive. The log goes through 
 never blocks the radio code. `-describe` prints all options, values, COM ports and sound devices, `-save` reads changes, checks
 them with `program.check` and rewrites `sdr-nanny.conf` (comments stay). `settings/fields.go` is the only list of options for the
 window; `TestWindowKnowsEveryOption` compares it with the flags. Saving restarts only the engine. Arguments of the window go to
-the engine. `SDR_NANNY_ENGINE` names another engine (tests).
+the engine. `SDR_NANNY_ENGINE` names another engine (tests), `SDR_NANNY_DIRECTORY` a file instead of the lists. Pages Geräte, Weltkarte
+and Einstellungen all change `SettingsPage` (`put`) and share its footer. The map (`worldmap.cpp`) is drawn from `app/world.bin`.
 
 ## Runtime model
 
 - The DSP knows only **real** samples. I/Q sources are converted to a real signal with the centre at FS/4;
   `Source.base` is the RF frequency at 0 Hz. Rates: RX888 61.44 or 122.88 MS/s, SDRplay 7.68 MS/s I/Q -> 15.36,
-  SunSDR 312.5 kS/s I/Q -> 7.68. The channel rate must give a multiple of 24 kHz.
+  SunSDR 312.5 kS/s I/Q -> 7.68, Airspy HF+ 768 kS/s I/Q -> 7.68 (`dsp.RealUp`). The channel rate must give a multiple of 24 kHz.
 - `Tuner.Window()` describes sources with a limited window that follows slice and panadapter.
 - A failed receiver: slices move to another one and return (`want` remembers the wish).
 - Locks: `Server.mu` (sessions, slices, TX) before `Server.audioMu` (audio buffers). Devices call `Changed`, `Ready`
@@ -60,8 +69,8 @@ place in the registry (`HKCU\Software\SDR-Nanny`).
 
 RX888 mk2 (USB, WinUSB or CyUSB3, firmware uploaded at every power-up), FTDX10 (USB: CAT on the Enhanced COM port,
 CW on the Standard COM port, USB audio), IC-7300 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
-IC-7800 (RS-232, no USB audio), RSPduo/RSP1 on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
-SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
+IC-7800 (RS-232, no USB audio), RSPduo/RSP1/RSP2pro on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time),
+Airspy HF+ / Discovery (USB, `airspyhf.dll` + libusb loaded at run time, `airspyhf/`), SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
 
 ## Domain rules (user requirements, UEBERGABE.md §1)
 

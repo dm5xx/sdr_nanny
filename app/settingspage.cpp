@@ -10,7 +10,7 @@ SettingsPage::SettingsPage() {
     v->setContentsMargins(0, 4, 0, 0);
     v->setSpacing(12);
     tabs = new QWidget;
-    auto t = new QHBoxLayout(tabs);
+    auto t = new Flow(tabs);
     t->setContentsMargins(28, 0, 28, 0);
     t->setSpacing(6);
     v->addWidget(tabs);
@@ -20,6 +20,7 @@ SettingsPage::SettingsPage() {
     connect(tabGroup, &QButtonGroup::idClicked, pages, &QStackedWidget::setCurrentIndex);
 
     auto foot = new QFrame;
+    footer = foot;
     foot->setObjectName("footer");
     auto h = new QHBoxLayout(foot);
     h->setContentsMargins(28, 14, 28, 14);
@@ -28,7 +29,6 @@ SettingsPage::SettingsPage() {
     h->addWidget(discardButton = new QPushButton(tr("Verwerfen")));
     h->addWidget(saveButton = new QPushButton(tr("Speichern und neu starten")));
     saveButton->setObjectName("primary");
-    v->addWidget(foot);
     connect(saveButton, &QPushButton::clicked, this, &SettingsPage::save);
     connect(discardButton, &QPushButton::clicked, this, &SettingsPage::discard);
 }
@@ -50,7 +50,6 @@ void SettingsPage::load(const QJsonObject &d) {
         delete pages->widget(0);
     for (auto b : tabGroup->buttons())
         delete b;
-    delete tabs->layout()->takeAt(0); // the stretch
     int n = 0;
     for (const auto &x : d["Groups"].toArray()) {
         const auto g = x.toObject();
@@ -61,7 +60,6 @@ void SettingsPage::load(const QJsonObject &d) {
         tabGroup->addButton(b, n++);
         pages->addWidget(group(g));
     }
-    static_cast<QHBoxLayout *>(tabs->layout())->addStretch();
     if (n) {
         pages->setCurrentIndex(std::min(at, n - 1));
         tabGroup->button(pages->currentIndex())->setChecked(true);
@@ -168,12 +166,42 @@ QJsonObject SettingsPage::changes() const {
     return c;
 }
 
-QStringList SettingsPage::newTransmitters() const {
+bool SettingsPage::uses(const QJsonObject &g, const QJsonObject &values) {
+    const auto key = g["Switch"].toString();
+    return key.isEmpty() || values[key].toString() == "true";
+}
+
+bool SettingsPage::anyDevice() const {
+    for (const auto &g : groups())
+        if (!g.toObject()["Switch"].toString().isEmpty() && uses(g.toObject(), value))
+            return true;
+    return false;
+}
+
+void SettingsPage::put(const QString &key, const QString &v) {
+    if (auto e = findChild<QLineEdit *>(key))
+        e->setText(v);
+    else
+        set(key, v);
+}
+
+void SettingsPage::openGroup(const QString &title) {
+    for (auto b : tabGroup->buttons())
+        if (b->text() == title)
+            b->click();
+}
+
+// Also a device that is switched on again with its transmitting still allowed.
+QStringList SettingsPage::newTransmitters(const QJsonObject &file) const {
     QStringList l;
-    const auto c = changes();
+    auto next = file["Defaults"].toObject();
+    for (const auto &o : {file["Values"].toObject(), changes()})
+        for (auto i = o.begin(); i != o.end(); ++i)
+            next[i.key()] = i.value();
+    const auto may = [](const QJsonObject &g, const QString &key, const QJsonObject &v) { return uses(g, v) && v[key].toString() == "true"; };
     for (const auto &g : about["Groups"].toArray())
         for (const auto &f : g.toObject()["Fields"].toArray())
-            if (f.toObject()["Transmit"].toBool() && c[f.toObject()["Key"].toString()].toString() == "true")
+            if (const auto key = f.toObject()["Key"].toString(); f.toObject()["Transmit"].toBool() && may(g.toObject(), key, next) && !may(g.toObject(), key, saved))
                 l << g.toObject()["Title"].toString();
     return l;
 }
@@ -189,6 +217,17 @@ void SettingsPage::setBusy(bool b) {
 }
 
 void SettingsPage::refresh() {
+    int first = -1, n0 = 0;
+    for (const auto &g : groups()) {
+        auto b = tabGroup->button(n0);
+        const bool on = uses(g.toObject(), value);
+        b->setVisible(on);
+        if (on && first < 0)
+            first = n0;
+        n0++;
+    }
+    if (auto b = tabGroup->checkedButton(); first >= 0 && (!b || b->isHidden()))
+        tabGroup->button(first)->click();
     const auto n = changes().size();
     saveButton->setEnabled((n || !unknown.isEmpty()) && !busy);
     discardButton->setEnabled(n && !busy);

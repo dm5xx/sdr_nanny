@@ -8,11 +8,10 @@
 #include <QSessionManager>
 #include <QSettings>
 #include <QShortcut>
-#include <QStyleHints>
 
 #include "theme.h"
 
-static const char *const names[] = {"Übersicht", "Einstellungen", "Protokoll"};
+static const char *const names[] = {"Übersicht", "Geräte", "Weltkarte", "Einstellungen", "Protokoll"};
 
 MainWindow::MainWindow(const QStringList &args) : engine(args) {
     ask = [this](const QString &text) {
@@ -39,7 +38,7 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
     auto brand = label("SDR-Nanny", "brand");
     brand->setContentsMargins(18, 0, 0, 18);
     s->addWidget(brand);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i <= Log; i++) {
         auto b = new QPushButton(names[i]);
         b->setObjectName("nav");
         b->setCheckable(true);
@@ -58,6 +57,16 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
         row->addStretch();
         s->addLayout(row);
     }
+    auto look = new QHBoxLayout;
+    look->setContentsMargins(18, 0, 18, 6);
+    look->addWidget(label(tr("Dunkles Design"), "small"), 1);
+    auto darkMode = new Toggle;
+    darkMode->setObjectName("dark");
+    darkMode->setAccessibleName(tr("Dunkles Design"));
+    darkMode->setChecked(Theme::isDark());
+    connect(darkMode, &Toggle::toggled, this, [](bool on) { Theme::setDark(on); });
+    look->addWidget(darkMode);
+    s->addLayout(look);
     auto version = label({}, "small");
     version->setContentsMargins(18, 0, 0, 0);
     s->addWidget(version);
@@ -75,7 +84,11 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
     v->addWidget(pages, 1);
 
     pages->addWidget(overview = new Overview);
-    pages->addWidget(settings = new SettingsPage);
+    settings = new SettingsPage;
+    pages->addWidget(devices = new DevicesPage(settings));
+    pages->addWidget(map = new MapPage);
+    pages->addWidget(settings);
+    v->addWidget(settings->footer);
     auto logPage = new QWidget;
     auto l = new QVBoxLayout(logPage);
     l->setContentsMargins(28, 4, 28, 24);
@@ -91,12 +104,21 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
 
     connect(overview, &Overview::gain, &engine, &Engine::setGain);
     connect(overview, &Overview::autoGain, &engine, &Engine::setAutoGain);
-    connect(overview, &Overview::repair, this, [this] { open(1); });
+    connect(overview, &Overview::repair, this, [this] { open(settings->anyDevice() ? Settings : Devices); });
+    connect(devices, &DevicesPage::configure, this, [this](const QString &title) {
+        open(Settings);
+        settings->openGroup(title);
+    });
+    connect(map, &MapPage::wanted, &engine, &Engine::directory);
+    connect(&engine, &Engine::directoryRead, map, &MapPage::load);
+    connect(map, &MapPage::changed, settings, &SettingsPage::put);
     connect(overview, &Overview::restart, this, [this] { finish(Restart); });
     connect(settings, &SettingsPage::save, this, &MainWindow::save);
     connect(settings, &SettingsPage::discard, this, &MainWindow::loadSettings);
     connect(settings, &SettingsPage::changed, this, [this] {
-        nav[1]->setText(tr(names[1]) + (settings->changes().isEmpty() ? "" : "  •"));
+        devices->refresh();
+        map->setChosen(settings->get("kiwi"), settings->get("openwebrx"));
+        nav[Settings]->setText(tr(names[Settings]) + (settings->changes().isEmpty() ? "" : "  •"));
     });
     connect(&engine, &Engine::logLine, log, &QPlainTextEdit::appendPlainText);
     connect(&engine, &Engine::stopped, this, &MainWindow::stopped);
@@ -111,7 +133,6 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
         sessionEnds = true;
         engine.stopAndWait();
     }, Qt::DirectConnection);
-    connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { Theme::apply(); });
 
     QString error;
     const auto d = engine.describe(&error);
@@ -120,7 +141,7 @@ MainWindow::MainWindow(const QStringList &args) : engine(args) {
     if (!error.isEmpty())
         settings->showError(error);
     restoreGeometry(QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny").value("window").toByteArray());
-    open(0);
+    open(Home);
     start();
 }
 
@@ -135,6 +156,7 @@ void MainWindow::open(int page) {
     nav[page]->setChecked(true);
     title->setText(tr(names[page]));
     pages->setCurrentIndex(page);
+    settings->footer->setVisible(page == Devices || page == Map || page == Settings);
 }
 
 void MainWindow::start() {
@@ -172,10 +194,10 @@ void MainWindow::stopped(const QString &error) {
     } else if (what == Restart) {
         start();
     } else {
-        overview->clear(error);
+        overview->clear(error, settings->anyDevice() ? tr("Einstellungen öffnen") : tr("Geräte öffnen"));
         settings->setBusy(false);
         state->set(tr("Angehalten"), Pill::Bad);
-        open(0);
+        open(Home);
     }
 }
 
@@ -207,7 +229,13 @@ void MainWindow::loadSettings() {
 }
 
 void MainWindow::save() {
-    if (const auto tx = settings->newTransmitters(); !tx.isEmpty() &&
+    QString error;
+    const auto file = engine.describe(&error); // an error in it is what saving may repair
+    if (file["Groups"].toArray().isEmpty()) {
+        settings->showError(error);
+        return;
+    }
+    if (const auto tx = settings->newTransmitters(file); !tx.isEmpty() &&
         !ask(tr("Senden freigeben für: %1\n\nSind die Empfänger sicher von der Antenne getrennt? Beim ersten Mal nur an der Dummy-Load mit "
                 "kleiner Leistung senden.").arg(tx.join(", "))))
         return;

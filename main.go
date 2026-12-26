@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"rx888flex/airspyhf"
 	"rx888flex/dsp"
 	"rx888flex/firmware"
 	"rx888flex/flex"
@@ -46,6 +48,8 @@ type program struct {
 	conf                *string
 	ver, sounds, bench  *bool
 	app, describe, save *bool // for the window (app/)
+	directory           *string
+	simulate            *bool
 	measure             func()
 	check               func() error // do the options fit together?
 	// run works until quit is closed and leaves every device in a safe state; ready gets the server early on.
@@ -65,10 +69,13 @@ func main() {
 		fmt.Println("SDR-Nanny", build, runtime.GOOS, runtime.GOARCH)
 		return
 	case *p.describe:
-		describe(confPath(*p.conf))
+		describe(confPath(*p.conf), *p.simulate)
 		return
 	case *p.save:
-		saveChanges(confPath(*p.conf))
+		saveChanges(confPath(*p.conf), *p.simulate)
+		return
+	case *p.directory != "":
+		printDirectory(*p.directory)
 		return
 	case *p.sounds:
 		fmt.Println("Wiedergabe (…-audio):")
@@ -87,7 +94,13 @@ func main() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	if *p.app {
-		os.Exit(serveApp(p, err, sig, os.Stdin, os.Stdout, os.Stderr))
+		var to io.Writer = os.Stderr
+		if d := os.Getenv("SDR_NANNY_RECORD"); d != "" { // see sunsdr/record.go
+			if f, e := os.OpenFile(filepath.Join(d, "protokoll.txt"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); e == nil {
+				to = io.MultiWriter(os.Stderr, f)
+			}
+		}
+		os.Exit(serveApp(p, err, sig, os.Stdin, os.Stdout, to))
 	}
 	if err != nil {
 		fatal(err)
@@ -118,8 +131,9 @@ func define(fs *flag.FlagSet) *program {
 	nsl := fs.Int("slices", 8, "höchste Zahl gleichzeitiger Slices/Panadapter (1..8)")
 	web := fs.String("web", ":8073", "Adresse der Statusseite, leer = aus")
 	owrx := fs.String("openwebrx", "", "OpenWebRX-Empfänger im Internet (Adressen, Komma-Liste); jeder erscheint als Web-888 auf Port 8074, 8075, …")
+	kiwi := fs.String("kiwi", "", "KiwiSDR und Web-888 im Internet als RX-Antennen (NAME@Adresse, Komma-Liste)")
 
-	useRX := fs.Bool("rx888", true, "RX888 mk2 benutzen, wenn er angeschlossen ist")
+	useRX := newToggle(fs, "rx888", "RX888 mk2 benutzen")
 	gain := fs.String("rx888-gain", "auto", "HF-Verstärkung des RX888 in dB (-30..34) oder auto")
 	six := fs.Bool("rx888-6m", false, "122,88 MS/s statt 61,44 MS/s: Empfang bis 60 MHz, doppelte Rechenlast")
 	ppm := fs.Float64("rx888-ppm", 0, "Frequenzkorrektur in ppm (positiv, wenn der Takt zu schnell läuft)")
@@ -128,12 +142,19 @@ func define(fs *flag.FlagSet) *program {
 	bias := fs.Bool("rx888-bias", false, "Fernspeisung (Bias-T) am HF-Eingang einschalten")
 	fw := fs.String("rx888-firmware", "", "andere Firmware-Datei für den RX888")
 
-	rsp := fs.String("sdrplay", "", "SDRplay-Empfänger: duo, rsp1, auto oder die Seriennummer")
-	rspAnt := fs.String("sdrplay-ant", "A", "Eingang des RSPduo: A, B (50 Ohm) oder HiZ")
+	rspOn := newToggle(fs, "sdrplay-on", "SDRplay benutzen (sonst, sobald sdrplay gesetzt ist)")
+	rsp := fs.String("sdrplay", "", "SDRplay-Empfänger: duo, rsp1, rsp2, auto oder die Seriennummer")
+	rspAnt := fs.String("sdrplay-ant", "A", "Eingang des RSPduo oder RSP2: A, B (50 Ohm) oder HiZ")
 	rspGain := fs.String("sdrplay-gain", "auto", "HF-Verstärkung des SDRplay in dB (-40..40) oder auto")
 	rspTrim := fs.Float64("sdrplay-trim", 0, "Pegelkorrektur des SDRplay in dB")
 	rspPPM := fs.Float64("sdrplay-ppm", 0, "Frequenzkorrektur des SDRplay in ppm")
 
+	airspys := make([]airspyFlags, len(airspyhf.Models))
+	for i, m := range airspyhf.Models {
+		airspys[i].define(fs, m)
+	}
+
+	ftdxOn := newToggle(fs, "ftdx10-on", "FTDX10 benutzen (sonst, sobald ftdx10 gesetzt ist)")
 	ftdx := fs.String("ftdx10", "", "FTDX10: CAT-Schnittstelle (COM5; der Enhanced COM Port)")
 	catRate := fs.Int("ftdx10-cat-rate", 38400, "CAT-Rate wie im Gerätemenü")
 	txOn := fs.Bool("ftdx10-tx", false, "Senden über den FTDX10 erlauben (ohne das folgt er nur)")
@@ -147,7 +168,12 @@ func define(fs *flag.FlagSet) *program {
 		icoms[i].define(fs, m)
 	}
 
+	sunOn := newToggle(fs, "sunsdr-on", "SunSDR2 PRO benutzen (sonst, sobald sunsdr gesetzt ist)")
 	sun := fs.String("sunsdr", "", "SunSDR2 PRO im Netz: auto (suchen) oder seine IP-Adresse")
+	sunCtrl := fs.Int("sunsdr-port", sunsdr.CtrlPort, "UDP-Port des SunSDR für Befehle")
+	sunData := fs.Int("sunsdr-data-port", sunsdr.StreamPort, "UDP-Port des SunSDR für Daten")
+	sunAnt := fs.Int("sunsdr-ant", 1, "Antennenbuchse des SunSDR: 1 oder 2, zum Senden und beim Start auch zum Empfang")
+	sunPPM := fs.Float64("sunsdr-ppm", 0, "Frequenzkorrektur des SunSDR in ppm (positiv, wenn der Takt zu schnell läuft)")
 	sunTX := fs.Bool("sunsdr-tx", false, "Senden über den SunSDR2 PRO erlauben")
 	sunLimit := fs.Int("sunsdr-tx-limit", 180, "längste Sendedauer in Sekunden")
 	sunPower := fs.Int("sunsdr-power", 20, "Sendeleistung beim Start in Prozent der Höchstleistung")
@@ -163,6 +189,7 @@ func define(fs *flag.FlagSet) *program {
 	app := fs.Bool("app", false, "für das Fenster: Befehle und Zustand über Ein- und Ausgabe")
 	desc := fs.Bool("describe", false, "für das Fenster: alle Einstellungen als JSON ausgeben und beenden")
 	save := fs.Bool("save", false, "für das Fenster: Änderungen als JSON lesen, prüfen, speichern und beenden")
+	dir := fs.String("directory", "", "für das Fenster: Empfänger im Internet als JSON ausgeben und beenden (cached oder new)")
 	fs.Bool("no-browser", false, "veraltet, ohne Wirkung: das Programm öffnet keinen Browser mehr")
 	ver := fs.Bool("version", false, "Version anzeigen")
 	rate := func() float64 {
@@ -171,19 +198,57 @@ func define(fs *flag.FlagSet) *program {
 		}
 		return 61.44e6
 	}
-	check := func() error {
-		icomRX := false
+	var remotes []*flex.Remote
+	rxOn := func() bool { return useRX.or(*simulate) }
+	check := func() (err error) {
+		// Switched off means: as if nothing were configured.
+		if *rsp = strings.TrimSpace(*rsp); !rspOn.or(*rsp != "") {
+			*rsp = ""
+		} else if *rsp == "" {
+			*rsp = "auto"
+		}
+		if *sun = strings.TrimSpace(*sun); !sunOn.or(*sun != "") {
+			*sun = ""
+			if sunOn.set {
+				*sunTX = false
+			}
+		} else if *sun == "" {
+			*sun = "auto"
+		}
+		if ftdxOn.set && !ftdxOn.on {
+			*ftdx, *cwPort, *micOut, *txOn = "", "", "", false
+		} else if ftdxOn.set && *ftdx == "" {
+			return errors.New("FTDX10: bitte die CAT-Schnittstelle auswählen (ftdx10 = COM…)")
+		}
 		for i := range icoms {
 			if err := icoms[i].check(); err != nil {
 				return err
 			}
-			icomRX = icomRX || *icoms[i].rx != ""
 		}
-		if !*useRX && *rsp == "" && *sun == "" && !icomRX {
-			return errors.New("kein Empfänger eingestellt: rx888, sdrplay, sunsdr oder den Empfang eines Icom (z. B. ic7300-rx) einschalten")
+		taken := []string{"RX888", "SDRPLAY", "FTDX10", "SUNSDR", "SUNSDR-1", "SUNSDR-2"}
+		for i := range airspys {
+			if err := airspys[i].check(); err != nil {
+				return err
+			}
+			taken = append(taken, airspys[i].model.Antenna)
+		}
+		for _, m := range rig.IcomModels {
+			taken = append(taken, m.Name)
+		}
+		if remotes, err = flex.ParseRemotes(*kiwi, taken...); err != nil {
+			return err
 		}
 		if (*micOut != "" || *cwPort != "" || *txOn) && *ftdx == "" {
 			return errors.New("ftdx10-tx, ftdx10-cw und ftdx10-audio brauchen ftdx10 = COM…")
+		}
+		if *sun != "" && (*sunCtrl == *sunData || min(*sunCtrl, *sunData) < 1 || max(*sunCtrl, *sunData) > 65535) {
+			return errors.New("sunsdr-port und sunsdr-data-port: zwei verschiedene Ports von 1 bis 65535 angeben")
+		}
+		if *sun != "" && *sunAnt != 1 && *sunAnt != 2 {
+			return errors.New("sunsdr-ant: 1 oder 2 angeben")
+		}
+		if *sun != "" && !(math.Abs(*sunPPM) <= 200) {
+			return errors.New("sunsdr-ppm: höchstens 200 ppm")
 		}
 		if *sunTX && *sun == "" {
 			return errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts")
@@ -191,7 +256,7 @@ func define(fs *flag.FlagSet) *program {
 		for _, g := range []struct {
 			used bool
 			gain string
-		}{{*useRX, *gain}, {*rsp != "", *rspGain}, {*sun != "", *sunGain}} {
+		}{{rxOn(), *gain}, {*rsp != "", *rspGain}, {*sun != "", *sunGain}} {
 			if _, _, err := parseGain(g.gain); g.used && err != nil {
 				return err
 			}
@@ -204,6 +269,16 @@ func define(fs *flag.FlagSet) *program {
 		}
 		if err := check(); err != nil {
 			return err
+		}
+		receivers := rxOn() || *rsp != "" || *sun != "" || len(remotes) > 0
+		for i := range airspys {
+			receivers = receivers || airspys[i].on.or(false)
+		}
+		for i := range icoms {
+			receivers = receivers || *icoms[i].rx != ""
+		}
+		if !receivers {
+			return errNoReceiver
 		}
 		rate := rate()
 		icomTX := false
@@ -257,7 +332,7 @@ func define(fs *flag.FlagSet) *program {
 			start(func() { run(r.Sink, r.SetOnline, stop) })
 			go watchLoad(r, stop)
 		}
-		if *useRX {
+		if rxOn() {
 			var fe flex.FrontEnd
 			var run runner
 			if *simulate {
@@ -299,6 +374,18 @@ func define(fs *flag.FlagSet) *program {
 			}
 			source(ant, 2*sdrplay.Rate, *rspTrim, *rspGain, fe, run, 2) // the tuner corrects ppm itself
 		}
+		for i := range airspys {
+			if f := &airspys[i]; f.on.or(false) {
+				var others []airspyhf.Model
+				for k := range airspys {
+					if k != i && airspys[k].on.or(false) {
+						others = append(others, airspys[k].model)
+					}
+				}
+				fe, run := f.open(*simulate, others)
+				source(f.model.Antenna, airspyhf.Out, *f.trim, *f.gain, fe, run, 1)
+			}
+		}
 		if *ftdx != "" {
 			t := s.AddTRX("FTDX10", *txOn)
 			r := &rig.FTDX10{Port: *ftdx, Baud: *catRate, TXLimit: time.Duration(min(max(*txLimit, 5), 600)) * time.Second,
@@ -325,6 +412,8 @@ func define(fs *flag.FlagSet) *program {
 		if *sun != "" {
 			t := s.AddTRX("SUNSDR", *sunTX)
 			r := sunsdr.New(*sun)
+			r.Ctrl, r.Stream = *sunCtrl, *sunData
+			r.Antenna, r.TXAntenna, r.PPM = *sunAnt, *sunAnt, *sunPPM
 			r.Local, r.ExtRef, r.TX = *ip, *sunRef, *sunTX
 			r.TXLimit = time.Duration(min(max(*sunLimit, 5), 600)) * time.Second
 			r.Ready, r.Keyed = t.Ready, t.Keyed
@@ -336,7 +425,18 @@ func define(fs *flag.FlagSet) *program {
 			}
 			source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1)
 		}
-		raisePriority()
+		for _, k := range remotes { // after the own receivers: these are preferred
+			src := s.AddRemote(k)
+			go src.Play(k.Pull, stop)
+			start(func() { k.Run(stop) })
+		}
+		real := !*simulate || *ftdx != "" || *sun != ""
+		for i := range icoms {
+			real = real || *icoms[i].port != ""
+		}
+		if real { // a pure simulation computes a lot and has no device whose samples could get lost
+			raisePriority()
+		}
 		if *web != "" {
 			go serveWeb(*web, s)
 		}
@@ -356,7 +456,7 @@ func define(fs *flag.FlagSet) *program {
 			return err
 		}
 	}
-	return &program{conf: conf, ver: ver, sounds: sounds, bench: bench, app: app, describe: desc, save: save,
+	return &program{conf: conf, ver: ver, sounds: sounds, bench: bench, app: app, describe: desc, save: save, directory: dir, simulate: simulate,
 		measure: func() { runBench(rate(), *workers) }, check: check, run: run}
 }
 

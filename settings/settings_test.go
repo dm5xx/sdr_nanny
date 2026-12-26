@@ -53,6 +53,12 @@ func TestSaveKeepsOldFileWhenCheckFails(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b) != sample {
 		t.Error("the file was changed")
 	}
+	if err := f.Save(filepath.Join(filepath.Dir(p), "fehlt", "x"), nil); err == nil || !strings.Contains(err.Error(), "Ransomware") {
+		t.Errorf("unverständlich: %v", err)
+	}
+	if err := blocked(p, errors.New("Platte voll")); strings.Contains(err.Error(), "Ransomware") {
+		t.Errorf("irreführend: %v", err)
+	}
 	if err := f.Save(p, nil); err != nil {
 		t.Fatal(err)
 	}

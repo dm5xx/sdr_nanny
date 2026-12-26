@@ -164,7 +164,7 @@ func defaults() map[string]string {
 }
 
 // describe works with a broken configuration, too: the window is there to repair it.
-func describe(conf string) {
+func describe(conf string, simulate bool) {
 	d := description{Version: build, Conf: conf, Groups: settings.Groups(), Defaults: defaults(), Values: map[string]string{},
 		Serial: serialPorts(), Outputs: sound.Names(), Inputs: sound.InNames()}
 	f, err := settings.Load(conf)
@@ -178,11 +178,12 @@ func describe(conf string) {
 			}
 		}
 	}
+	switches(d.Values, simulate)
 	json.NewEncoder(os.Stdout).Encode(d)
 }
 
 // saveChanges reads {"key": "value"} and answers {"Error": ""}.
-func saveChanges(conf string) {
+func saveChanges(conf string, simulate bool) {
 	changes := map[string]string{}
 	err := json.NewDecoder(os.Stdin).Decode(&changes)
 	var f *settings.File
@@ -195,7 +196,7 @@ func saveChanges(conf string) {
 		err = f.Apply(changes, d)
 	}
 	if err == nil {
-		err = f.Save(conf, checkConfig)
+		err = f.Save(conf, func(path string) error { return checkConfig(path, simulate) })
 	}
 	var a struct{ Error string }
 	if err != nil {
@@ -205,12 +206,13 @@ func saveChanges(conf string) {
 }
 
 // checkConfig tries a configuration file on its own, without starting anything.
-func checkConfig(path string) error {
+func checkConfig(path string, simulate bool) error {
 	fs := flag.NewFlagSet("", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	p := define(fs)
 	if err := readConfig(fs, path); err != nil {
 		return err
 	}
+	*p.simulate = simulate
 	return p.check()
 }

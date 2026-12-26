@@ -2,16 +2,33 @@
 
 #include <QApplication>
 #include <QPalette>
+#include <QSettings>
 #include <QStyleHints>
 
 static const Theme dark{"#15191c", "#0f1315", "#1d2327", "#303a40", "#12161a", "#e8edef", "#9aa7ae", "#06211d", "#45c4b0", "#63d6c4",
-                        "#5ccb92", "#1a3328", "#ebb45c", "#38301d", "#f28b7d", "#3c2322"};
+                        "#5ccb92", "#1a3328", "#ebb45c", "#38301d", "#f28b7d", "#3c2322", "#e8a13d", "#7fa9f5"};
 static const Theme light{"#f4f6f7", "#e8edee", "#ffffff", "#d3dbde", "#f7f9fa", "#172024", "#56656d", "#ffffff", "#0b7a6e", "#096458",
-                         "#17734a", "#ddf1e6", "#8a5200", "#faefd6", "#b3372a", "#fbe5e2"};
+                         "#17734a", "#ddf1e6", "#8a5200", "#faefd6", "#b3372a", "#fbe5e2", "#b05a00", "#2f5fc4"};
 
-const Theme &Theme::now() { return qApp->styleHints()->colorScheme() == Qt::ColorScheme::Light ? light : dark; }
+static QSettings store() { return QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny"); }
+
+static bool &chosen() { // kept here: asked for with every picture
+    static bool on = store().value("dark", true).toBool();
+    return on;
+}
+
+bool Theme::isDark() { return chosen(); }
+
+void Theme::setDark(bool on) {
+    store().setValue("dark", chosen() = on);
+    apply();
+}
+
+const Theme &Theme::now() { return isDark() ? dark : light; }
 
 void Theme::apply() {
+    // Also for what Windows draws: title bar and dialogs.
+    qApp->styleHints()->setColorScheme(isDark() ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
     const Theme &t = now();
     QPalette p;
     p.setColor(QPalette::Window, t.bg);
@@ -55,9 +72,13 @@ QPushButton#nav { background: transparent; border: none; border-left: 3px solid 
 QPushButton#nav:hover { color: @text; background: @card; }
 QPushButton#nav:focus { color: @text; text-decoration: underline; }
 QPushButton#nav:checked { color: @text; background: @card; border-left-color: @accent; font-weight: 600; }
-QPushButton#tab { background: @card; border: 2px solid @card; border-radius: 15px; color: @muted; font-weight: 400; padding: 4px 13px; }
-QPushButton#tab:hover { color: @text; }
-QPushButton#tab:focus { border-color: @text; }
+QPushButton#tab, QPushButton#chip { background: @card; border: 2px solid @card; border-radius: 15px; color: @muted; font-weight: 400; padding: 4px 13px; }
+QPushButton#tab:hover, QPushButton#chip:hover { color: @text; }
+QPushButton#tab:focus, QPushButton#chip:focus { border-color: @text; }
+QPushButton#chip:checked { border-color: @muted; color: @text; }
+QPushButton#round { padding: 0; font-size: 18px; background: @card; border: 1px solid @line; }
+QPushButton#round:hover { border-color: @muted; }
+QPushButton#round:focus { border-color: @text; }
 QPushButton#tab:checked { background: @accent; border-color: @accent; color: @on; }
 QPushButton#tab:checked:focus { border-color: @text; }
 QLineEdit, QComboBox { background: @field; color: @text; border: 1px solid @line; border-radius: 7px; padding: 6px 10px; }

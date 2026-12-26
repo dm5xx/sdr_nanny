@@ -11,11 +11,14 @@ HOST = "127.0.0.1"; ME = "127.0.0.2"; RATE = 312500
 class Sun:
     """Antwortet auf Suche und Befehle und sendet I/Q, solange es Antwortpakete bekommt."""
     SIG = [(3.573, -80), (7.074, -75), (14.074, -73), (14.150, -95), (50.313, -90)]
-    def __init__(s):
-        s.c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.c.bind((ME, 50001))
-        s.d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.d.bind((ME, 50002)); s.d.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
-        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.when = []; s.iq = []
-        for t in (s.ctl, s.rx, s.tx): threading.Thread(target=t, daemon=True).start()
+    def __init__(s, ctrl=50001, data=50002, search=True):
+        s.search = search
+        s.ctrl, s.data = ctrl, data
+        s.c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.c.bind((ME, ctrl))
+        s.d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.d.bind((ME, data)); s.d.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
+        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.ant = 0; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.lag = 0; s.skip = {}; s.when = []; s.iq = []
+        s.lose = 0; s.beats = 0
+        for t in (s.ctl, s.rx, s.tx, s.beat): threading.Thread(target=t, daemon=True).start()
     def ctl(s):
         while True:
             b, a = s.c.recvfrom(2000)
@@ -23,18 +26,30 @@ class Sun:
             if b[2] == 0 and b[3] == 0x1A:
                 if b[0] == 1 and len(b) == 24:
                     w = sum(struct.unpack("<12H", b)); w = (w & 0xffff) + (w >> 16); r = bytearray(24); r[:4] = b"\x01\xff\x01\x1a"
-                    if w == 0xffff: s.c.sendto(bytes(r), a)
+                    if w == 0xffff and s.search: s.c.sendto(bytes(r), a)
                 continue
-            if a[1] != 50001: s.wrongport += 1; continue
+            if a[1] != s.ctrl: s.wrongport += 1; continue
             op, n = b[2], struct.unpack("<H", b[4:6])[0]; assert len(b) == 18 + n and b[10] == 1
             if op != 0x18: s.log.append((op, b[18:])); s.when.append(time.time())
             if op == 1: s.on = b[54] == 1 and b[56] == 3 and b[58] == 3 and b[18] == 0x14; s.alive = time.time()
             if op == 2: s.on = False
             if op == 9: s.f = struct.unpack("<Q", b[18:])[0] / 10
             if op == 5: s.att = b[18]
+            if op == 0x15: s.ant = b[18]
             if op == 6: s.mox += b[18]; s.keyed = b[18] == 1; s.alive = time.time()
             if op in s.odd: b = b[:2] + b"\x18" + b[3:]   # an answer that belongs to another command
+            time.sleep(s.lag)
+            if s.skip.get(op, 0) > 0: s.skip[op] -= 1; continue
             if op not in s.mute: s.c.sendto(b[:18], a)
+    def beat(s):
+        """beim Senden gibt das Gerät den Takt: ein leeres Paket alle 5,12 ms, gezählt ab 0"""
+        while True:
+            if not s.keyed or s.dead: time.sleep(.001); continue
+            t = time.time(); k = 0
+            while s.keyed and not s.dead:
+                t += .00512; time.sleep(max(0, t - time.time()))
+                if s.lose and k % s.lose == s.lose - 1: k += 1; continue
+                s.d.sendto(b"\x01\xff\xfd\xff\xb0\x04" + struct.pack("<H", k & 0xffff) + b"\x02\x01" + bytes(1200), (HOST, s.data)); k += 1; s.beats += 1
     def rx(s):
         while True:
             b, a = s.d.recvfrom(2000)
@@ -49,21 +64,21 @@ class Sun:
             z = (rng.normal(size=N) + 1j * rng.normal(size=N)) * 10 ** ((-120 - 19 + att) / 20) * np.sqrt(RATE / 2800 / 2)
             for mhz, dbm in s.SIG:
                 o = mhz * 1e6 - s.f
-                if abs(o) < 150e3: z += 10 ** ((dbm - 19 + att) / 20) * np.exp(2j * np.pi * ((o * k) % 1))
-            v = np.empty((N, 2), "<i4"); v[:, 0] = np.rint(z.imag * 8388607); v[:, 1] = np.rint(z.real * 8388607)
+                if abs(o) < 150e3 and s.ant in (1, 2) and (mhz < 50 or s.ant == 2): z += 10 ** ((dbm - 19 + att) / 20) * np.exp(2j * np.pi * ((o * k) % 1))
+            v = np.empty((N, 2), "<i4"); v[:, 0] = np.rint(z.real * 8388607); v[:, 1] = np.rint(z.imag * 8388607)
             p = v.view(np.uint8).reshape(N, 2, 4)[:, :, :3].reshape(-1, 1200)
             for r in p:
-                s.d.sendto(b"\x01\xff\xfe\xff\xb0\x04" + struct.pack("<H", seq & 0xffff) + b"\x01\x00" + r.tobytes(), (HOST, 50002)); seq += 1; s.sent += 1
-            if n % (N * 25) == 0: s.d.sendto(b"\x01\xff\x00\x1f" + bytes(10) + struct.pack("<HHf", 110, 136, 41) + bytes(12), (HOST, 50002))
+                s.d.sendto(b"\x01\xff\xfe\xff\xb0\x04" + struct.pack("<H", seq & 0xffff) + b"\x01\x00" + r.tobytes(), (HOST, s.data)); seq += 1; s.sent += 1
+            if n % (N * 25) == 0: s.d.sendto(b"\x01\xff\x00\x1f" + bytes(10) + struct.pack("<HHf", 110, 136, 41) + bytes(12), (HOST, s.data))
 
 # sunsdr_tx.py uses everything above this line
-s = Sun()
-p = subprocess.Popen([BIN, "-ip", HOST, "-web", "127.0.0.1:8073", "-rx888=false", "-sunsdr", ME], stderr=subprocess.PIPE, text=True)
-lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start(); time.sleep(4)
+s = Sun(51001, 51002, search=False)  # behind a VPN the search stays unanswered; changed at the device; sunsdr_tx.py uses the ones it is delivered with
+p = subprocess.Popen([BIN, "-ip", HOST, "-web", "127.0.0.1:8073", "-rx888=false", "-sunsdr", ME, "-sunsdr-port", "51001", "-sunsdr-data-port", "51002", "-sunsdr-ant", "2"], stderr=subprocess.PIPE, text=True)
+lines = []; threading.Thread(target=lambda: [lines.append(l) for l in p.stderr], daemon=True).start(); time.sleep(7)
 print("SunSDR2 PRO, Empfang")
-check(any("verbunden" in l for l in lines), "gefunden und eingeschaltet"); check(s.wrongport == 0, "Befehle kommen von Port 50001")
+check(any("verbunden" in l for l in lines), "ohne Antwort auf die Suche eingeschaltet"); check(s.wrongport == 0, "Befehle kommen vom eingestellten Port")
 a = AE(); a.connect(); pid = a.pan()[0]; sid = a.cmd(f"slice create pan={pid} freq=14.073 mode=USB")[1]; S = f"slice {sid}"; time.sleep(.5)
-check(a.obj[S]["rxant"] == "SUNSDR" and "FLEX-6700R" in a.info, "Antenne SUNSDR, als reiner Empfänger gemeldet")
+check(a.obj[S]["rxant"] == "SUNSDR-2" and a.obj[S]["ant_list"] == "SUNSDR-1,SUNSDR-2" and s.ant == 2 and "FLEX-6700R" in a.info, "Antennen SUNSDR-1 und -2, als reiner Empfänger gemeldet")
 time.sleep(14)  # die Aussteuerung regelt in Stufen von 3 s
 def look(mhz, span=.1):
     a.cmd(f"display pan set {pid} center={mhz} bandwidth={span} min_dbm=-150 max_dbm=-50 average=0"); time.sleep(1.2); a.clear(); time.sleep(1)
@@ -73,6 +88,9 @@ def look(mhz, span=.1):
 for hz, want in ((14.074, -73), (7.074, -75), (3.573, -80), (50.313, -90)):
     a.cmd(f"slice tune {sid} {hz - .001:.6f}"); time.sleep(.4); db, at, n, fl = look(hz + .01)
     check(abs(db - want) < 1.5 and abs(at - hz) < .0003 and n > 12, f"{hz} MHz: {db:.1f} dBm bei {at:.4f}, Rauschen {fl:.0f} dBm je Bildpunkt, {n} Bilder")
+a.cmd(f"slice tune {sid} 50.312"); a.cmd(f"slice set {sid} rxant=SUNSDR-1"); time.sleep(.6); lost = look(50.313)[0]
+check(s.ant == 1 and a.obj[S]["rxant"] == "SUNSDR-1" and a.obj[f"display pan {pid}"]["rxant"] == "SUNSDR-1" and lost < -110, f"Buchse 1 gewählt, dort nichts auf 50.313 MHz ({lost:.0f} dBm)")
+a.cmd(f"display pan set {pid} rxant=SUNSDR-2"); time.sleep(.6); back = look(50.313)[0]; check(s.ant == 2 and a.obj[S]["rxant"] == "SUNSDR-2" and abs(back + 90) < 1.5, f"zurück auf Buchse 2: {back:.1f} dBm")
 a.cmd(f"slice tune {sid} 14.073000"); st = int(a.cmd("stream create type=remote_audio_rx compression=none")[1], 16); time.sleep(2); a.clear(); time.sleep(3)
 x = np.array(a.audio[st][::2]); f = np.abs(np.fft.rfft(x * np.hanning(len(x)))); k = f.argmax() * 24000 / len(x); q = np.abs(x[:len(x)//240*240]).reshape(-1, 240).max(1)
 check(abs(len(x) / 72000 - 1) < .05 and abs(k - 1000) < 2 and q.min() > .02, f"USB-Ton {k:.0f} Hz, {len(x)/3:.0f} Werte/s, ohne Aussetzer")

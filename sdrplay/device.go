@@ -2,6 +2,7 @@
 package sdrplay
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log"
@@ -19,19 +20,22 @@ const Rate = 7.68e6
 const (
 	hwRSP1   = 1
 	hwRSP1A  = 255
+	hwRSP2   = 2 // also the RSP2pro
 	hwRSPduo = 3
 	hwRSP1B  = 6
 )
 
-var models = map[byte]string{hwRSP1: "RSP1", hwRSP1A: "RSP1A", hwRSPduo: "RSPduo", hwRSP1B: "RSP1B", 2: "RSP2", 4: "RSPdx", 7: "RSPdx-R2"}
+var models = map[byte]string{hwRSP1: "RSP1", hwRSP1A: "RSP1A", hwRSPduo: "RSPduo", hwRSP1B: "RSP1B", hwRSP2: "RSP2", 4: "RSPdx", 7: "RSPdx-R2"}
 
-// lnaTable is the attenuation of each LNA state below 60 MHz, in dB.
+// lnaTable is the attenuation of each LNA state below 60 MHz, in dB (API specification 3.15, chapter 5).
 func lnaTable(hw byte, hiZ bool) []int {
 	switch {
 	case hw == hwRSP1:
 		return []int{0, 24, 19, 43}
 	case hiZ:
 		return []int{0, 6, 12, 18, 37}
+	case hw == hwRSP2:
+		return []int{0, 10, 15, 21, 24, 34, 39, 45, 64}
 	}
 	return []int{0, 6, 12, 18, 37, 42, 61}
 }
@@ -60,7 +64,8 @@ type found struct {
 }
 
 type setup struct {
-	tuner   int // 1 = A, 2 = B
+	tuner   int  // 1 = A, 2 = B
+	portB   bool // RSP2: one tuner with two sockets
 	hiZ     bool
 	freq    float64
 	ppm     float64
@@ -77,9 +82,9 @@ type api interface {
 	Close() // stops and releases everything; always called
 }
 
-// Device is one RSP. Want chooses it: auto, duo, rsp1 or a serial number.
+// Device is one RSP. Want chooses it: auto, duo, rsp1, rsp2 or a serial number.
 type Device struct {
-	Want, Ant string // Ant: A, B or HiZ (RSPduo only)
+	Want, Ant string // Ant: A, B or HiZ (RSPduo and RSP2)
 	PPM       float64
 
 	mu    sync.Mutex
@@ -157,23 +162,29 @@ func (d *Device) NetGain() float64 {
 
 func (d *Device) pick(l []found) (found, error) {
 	var names []string
+	var unfit error // why the first match cannot be used
 	for _, f := range l {
 		names = append(names, models[f.hw]+" "+f.serial)
 		m := strings.ToLower(models[f.hw])
 		ok := d.Want == "auto" || strings.EqualFold(d.Want, f.serial) || d.Want == m ||
-			d.Want == "duo" && f.hw == hwRSPduo || d.Want == "rsp1" && (f.hw == hwRSP1A || f.hw == hwRSP1B)
+			d.Want == "duo" && f.hw == hwRSPduo || d.Want == "rsp2pro" && f.hw == hwRSP2 || d.Want == "rsp1" && (f.hw == hwRSP1A || f.hw == hwRSP1B)
 		if !ok {
 			continue
 		}
 		switch f.hw {
-		case hwRSP1, hwRSP1A, hwRSP1B, hwRSPduo:
+		case hwRSP1, hwRSP1A, hwRSP1B, hwRSP2, hwRSPduo:
 		default:
-			return f, fmt.Errorf("%s wird nicht unterstützt (nur RSP1, RSP1A, RSP1B, RSPduo)", models[f.hw])
+			unfit = cmp.Or(unfit, fmt.Errorf("%s wird nicht unterstützt (nur RSP1, RSP1A, RSP1B, RSP2, RSP2pro, RSPduo)", models[f.hw]))
+			continue
 		}
 		if !f.free {
-			return f, fmt.Errorf("%s ist von einem anderen Programm belegt", models[f.hw])
+			unfit = cmp.Or(unfit, fmt.Errorf("%s ist von einem anderen Programm belegt", models[f.hw]))
+			continue
 		}
 		return f, nil
+	}
+	if unfit != nil {
+		return found{}, unfit
 	}
 	if len(l) == 0 {
 		return found{}, errors.New("kein freies SDRplay-Gerät gefunden (eingesteckt? von SDRuno oder SDRconnect belegt?)")
@@ -215,11 +226,14 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 		return err
 	}
 	s := setup{tuner: 1, ppm: d.PPM}
-	if f.hw == hwRSPduo {
+	switch f.hw {
+	case hwRSPduo:
 		s.hiZ = d.Ant == "hiz"
 		if d.Ant == "b" {
 			s.tuner = 2
 		}
+	case hwRSP2:
+		s.hiZ, s.portB = d.Ant == "hiz", d.Ant == "b"
 	}
 	d.mu.Lock()
 	d.lna = lnaTable(f.hw, s.hiZ)
@@ -248,8 +262,11 @@ func (d *Device) session(sink func([]int16), onState func(bool), stop <-chan str
 		return err
 	}
 	ant := ""
-	if f.hw == hwRSPduo {
+	switch f.hw {
+	case hwRSPduo:
 		ant = map[string]string{"a": ", Tuner A 50 Ω", "b": ", Tuner B 50 Ω", "hiz": ", Hi-Z-Eingang"}[d.Ant]
+	case hwRSP2:
+		ant = map[string]string{"a": ", Eingang A", "b": ", Eingang B", "hiz": ", Hi-Z-Eingang"}[d.Ant]
 	}
 	d.say("%s %s verbunden%s", models[f.hw], f.serial, ant)
 	onState(true)

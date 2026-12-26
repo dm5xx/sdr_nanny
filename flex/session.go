@@ -586,6 +586,9 @@ func (x *session) display(f []string) (code int, body string, after []func()) {
 			if r := s.source(v); r != nil {
 				p.want = v
 				p.src = s.pick(v, p.src)
+				if p.src == r && r.connect(v) {
+					after = append(after, s.tellAntennas)
+				}
 				p.setSpan(p.span)
 				p.setCenter(p.center)
 			}
@@ -642,7 +645,7 @@ func (p *pan) report() {
 	x := p.sess
 	x.status("display pan 0x%08X client_handle=0x%08X waterfall=0x%08X center=%.6f bandwidth=%.6f min_dbm=%.2f max_dbm=%.2f "+
 		"x_pixels=%d y_pixels=%d fps=%d average=%d rfgain=%.0f ant_list=%s rxant=%s%s",
-		p.id, x.handle, p.wf, p.center/1e6, p.span/1e6, p.minDB, p.maxDB, p.xpix, p.ypix, p.fps, p.avg, p.src.gain, x.s.antennas(p.src.Name), p.src.Name, extras(p.extra))
+		p.id, x.handle, p.wf, p.center/1e6, p.span/1e6, p.minDB, p.maxDB, p.xpix, p.ypix, p.fps, p.avg, p.src.gain, x.s.antennas(p.src.antenna()), p.src.antenna(), extras(p.extra))
 	x.status("display waterfall 0x%08X client_handle=0x%08X panadapter=0x%08X center=%.6f bandwidth=%.6f line_duration=%d auto_black=%d black_level=%d color_gain=%d",
 		p.wf, x.handle, p.id, p.center/1e6, p.span/1e6, p.wfRate, p.autoBlack, p.blackLvl, p.gain)
 }
@@ -771,7 +774,7 @@ func (l *slice) apply() {
 	// It may listen on one radio and transmit on another.
 	if t := l.src.trx; t != nil && !(l.tx && l.trx == t) && l.sess.s.leader(t) == l {
 		t.led = l
-		t.rig.Follow(l.p.Freq, l.p.Mode)
+		t.follow(l)
 	}
 	l.sess.s.audioMu.Lock()
 	l.gl = float32(g * min(1, (100-l.apan)/50))
@@ -814,9 +817,10 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		if v, ok := num(firstOf(m, "freq", "rf_frequency")); ok && v > 0 {
 			hz = v * 1e6
 		}
-		src := p.src
+		src, moved := p.src, false
 		if r := s.source(m["rxant"]); r != nil && r.online() {
 			src = r
+			moved = r.connect(m["rxant"])
 		}
 		hz = min(max(hz, 10e3), src.maxHz())
 		l := &slice{id: n, sess: x, pan: p, src: src, want: src.Name, name: x.freeLetter(), level: 50, apan: 50, filt: map[string][2]float64{}, extra: map[string]string{}}
@@ -837,7 +841,7 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		dial := src.trx // also a slice that only listens to a radio nobody uses yet
 		if l.tx {
 			dial = l.trx
-		} else if dial != nil && s.leader(dial) != nil {
+		} else if dial != nil && (dial.remote || s.leader(dial) != nil) {
 			dial = nil
 		}
 		if dial != nil {
@@ -860,6 +864,9 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 		return 0, strconv.Itoa(n), []func(){func() {
 			p.report()
 			l.report()
+			if moved {
+				s.tellAntennas()
+			}
 			for _, o := range x.mySlices() {
 				if o != l {
 					o.report("active")
@@ -1013,6 +1020,9 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 			if ok = r != nil; ok {
 				l.want = v
 				l.use(s.pick(v, l.src))
+				if l.src == r && r.connect(v) {
+					after = append(after, s.tellAntennas)
+				}
 				// The panadapter shows what the slice hears.
 				if p := l.pan; p.src != l.src {
 					p.src, p.want = l.src, l.want
@@ -1098,7 +1108,7 @@ func (l *slice) report(keys ...string) {
 		{"rit_on", fmt.Sprint(b2i(l.rit))}, {"rit_freq", fmt.Sprintf("%.0f", l.ritHz)},
 		{"xit_on", "0"}, {"xit_freq", "0"}, {"dax", fmt.Sprint(l.dax)},
 		{"rtty_mark", fmt.Sprintf("%.0f", p.Mark)}, {"rtty_shift", "170"}, {"digu_offset", "1500"}, {"digl_offset", "2210"},
-		{"rxant", l.src.Name}, {"txant", l.trx.name()}, {"ant_list", l.sess.s.antennas(l.src.Name)}, {"tx_ant_list", l.sess.s.txAntennas(l.trx)},
+		{"rxant", l.src.antenna()}, {"txant", l.trx.name()}, {"ant_list", l.sess.s.antennas(l.src.antenna())}, {"tx_ant_list", l.sess.s.txAntennas(l.trx)},
 		{"step", "100"}, {"step_list", "1,10,50,100,500,1000,2000,3000"}, {"lock", "0"}, {"mode_list", modeList},
 	}
 	want := map[string]bool{}

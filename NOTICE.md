@@ -10,6 +10,10 @@ SDR-Nanny steht unter der GNU GPL, Version 3 oder neuer (LICENSE).
 - **ArtemisSDR**, K0KOZ, https://github.com/kk68/ArtemisSDR, und **solsdr**, Jeff Francis (N0GQ), https://github.com/jfrancis42/solsdr – ihre Entschlüsselung des Netzwerkprotokolls des SunSDR2 (Paketaufbau, Befehle, Einschaltfolge). Der Code in `sunsdr` ist neu geschrieben.
 - **goxiph**, © 2026 the goxiph authors, BSD-3-Clause, https://github.com/faide/goxiph (da6c86d) – Opus-Decoder in `internal/xiph`, unverändert bis auf die Paketnamen; Lizenz und Herkunft in `internal/xiph/LICENSE` und `internal/xiph/NOTICE`.
 - **Qt 6**, © The Qt Company Ltd. und andere, LGPL-3.0, https://www.qt.io – Fenster. Qt und die Bibliotheken, die es braucht, liegen unverändert als DLL bei (Pakete von MSYS2, https://packages.msys2.org, dort auch die Quelltexte); Lizenzen im Ordner `Lizenzen`.
+- **airspyhf 1.8.2**, © Youssef Touil, Ian Gilmour u. a., BSD-3-Clause, https://github.com/airspy/airspyhf (2e2bf92) – Bibliothek für Airspy HF+ in `app/airspyhf`, unverändert; liegt als `airspyhf.dll` bei.
+- **libusb**, LGPL-2.1-or-later, https://libusb.info – liegt unverändert als DLL bei (Paket von MSYS2).
+- **Natural Earth**, gemeinfrei, https://www.naturalearthdata.com – Ländergrenzen und Namen der Weltkarte (`app/world.bin`, erzeugt mit `tools/gen_map.py`).
+- **Listen der Empfänger im Internet**, zur Laufzeit geladen, nicht enthalten: http://rx.linkfanel.net (Spiegel der Liste von kiwisdr.com, Pierre Ynard), https://www.rx-888.com, https://www.receiverbook.de.
 - **SDRplay API 3.15** – nur Schnittstellenbeschreibung (Aufrufe, Speicherlayout); die Bibliothek selbst liegt nicht bei und wird vom Benutzer installiert.
 
 ## Firmware (firmware/rx888.img)

@@ -7,22 +7,38 @@ import (
 	"log"
 	"math"
 	"net"
-	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"rx888flex/dsp"
+)
+
+// Out is the rate of the real stream handed to the receiver chain. The
+// radio's tuned frequency sits at a quarter of it.
+const Out = 7.68e6
+
+const (
+	upNum = 3072 // Out / RXRate = 3072/125
+	upDen = 125
 )
 
 // Radio is one SunSDR2 PRO: receiver, transmitter and its audio input.
 type Radio struct {
-	IP      string // "" or "auto": search the network
-	Local   string // bind only this own address
-	ExtRef  bool
-	TX      bool // transmitting is allowed
-	TXLimit time.Duration
-	Ready   func()        // the radio is there
-	Keyed   func(on bool) // it went to transmit or back
+	Ctrl, Stream int    // UDP ports, the same on both sides
+	IP           string // "" or "auto": search the network
+	Local        string // bind only this own address
+	ExtRef       bool
+	Antenna      int     // HF socket to listen on, 1 or 2; guarded by mu once running
+	TXAntenna    int     // HF socket to transmit on, whatever is chosen for listening
+	lively       bool    // it has been seen answering while transmitting; only used by Run
+	PPM          float64 // error of the radio's clock, positive: too fast
+	TX           bool    // transmitting is allowed
+	TXLimit      time.Duration
+	Ready        func()        // the radio is there
+	Keyed        func(on bool) // it went to transmit or back
 
 	mu      sync.Mutex
 	state   string
@@ -32,22 +48,31 @@ type Radio struct {
 	gain    int
 	power   int // percent of full output
 	key     bool
+	pressed bool      // PTT was accepted and Keyed has not told the end yet
+	began   time.Time // of the current transmission; only used by Run
 	sent    time.Time
 	wake    chan struct{}
 
 	att   atomic.Int64 // front end in effect, dB
 	shift atomic.Int64 // leveller in effect
 	tx    atomic.Bool
+	pkts  atomic.Int64 // packets of this transmission
+	loud  atomic.Int64 // its largest sample, in 1/1000 of full scale
+	rec   *recorder    // nil unless asked for
+	fwd   atomic.Int64 // highest output meanwhile as the radio reports it, no unit (about 130 at 20 W on 40 m); -1 before the first report
+	hot   atomic.Bool  // told to transmit and the end not confirmed yet; outlives a session
+	seen  atomic.Bool  // this session has got samples: the right radio, and the data port works
 	lastK atomic.Int64 // when the last sample packet arrived, unix ms
 	mod   *modulator
+	beats chan beat // the radio's clock while transmitting
 }
 
 func New(ip string) *Radio {
 	if strings.EqualFold(ip, "auto") {
 		ip = ""
 	}
-	return &Radio{IP: ip, TXLimit: 3 * time.Minute, state: "nicht verbunden", center: 14.1e6, power: 20,
-		wake: make(chan struct{}, 1), mod: newModulator()}
+	return &Radio{IP: ip, Ctrl: CtrlPort, Stream: StreamPort, Antenna: 1, TXAntenna: 1, TXLimit: 3 * time.Minute, state: "nicht verbunden", center: 14.1e6, power: 20,
+		wake: make(chan struct{}, 1), mod: newModulator(), rec: newRecorder(), beats: make(chan beat, 256)}
 }
 
 func (r *Radio) say(f string, a ...any) {
@@ -71,6 +96,18 @@ func (r *Radio) kick() {
 // ---- as a receiver ----
 
 func (r *Radio) State() string { r.mu.Lock(); defer r.mu.Unlock(); return r.state }
+
+// The two HF sockets for listening, chosen like antennas. Transmitting always uses TXAntenna.
+func (r *Radio) Inputs() []string { return []string{"SUNSDR-1", "SUNSDR-2"} }
+func (r *Radio) Input() string    { r.mu.Lock(); defer r.mu.Unlock(); return r.Inputs()[r.Antenna-1] }
+func (r *Radio) SetInput(name string) {
+	r.mu.Lock()
+	if i := slices.Index(r.Inputs(), name); i >= 0 {
+		r.Antenna = i + 1
+	}
+	r.mu.Unlock()
+	r.kick()
+}
 
 func (r *Radio) SetCenter(hz float64) { r.mu.Lock(); r.center = hz; r.mu.Unlock(); r.kick() }
 
@@ -143,9 +180,10 @@ func (r *Radio) Follow(hz float64, mode string) {
 
 func (r *Radio) PTT(on bool) bool {
 	r.mu.Lock()
-	ok := !on || r.online && r.TX && r.carrier > 0
+	ok := !on || r.online && r.TX && r.carrier > 0 && r.seen.Load() && (r.tx.Load() || !r.hot.Load())
 	if ok {
 		r.key = on
+		r.pressed = r.pressed || on
 	}
 	r.mu.Unlock()
 	r.kick()
@@ -173,11 +211,11 @@ func (r *Radio) Hints() []string               { return nil }
 func drive(percent int) uint32 { return uint32(math.Round(255 * math.Sqrt(float64(percent)/100))) }
 
 // Write, Reset: the transmit audio.
-func (r *Radio) Write(x []float32) { r.mod.write(x) }
-func (r *Radio) Reset()            { r.mod.reset() }
+func (r *Radio) Write(x []float32) { r.rec.in(x); r.mod.write(x) }
+func (r *Radio) Reset()            { r.mod.reset(); r.rec.start() }
 
 // Delay is how long audio takes from Write to the antenna, about.
-const Delay = 110 * time.Millisecond
+const Delay = 200 * time.Millisecond // with the way to a radio behind a VPN
 
 // ---- the connection ----
 
@@ -187,9 +225,13 @@ func (r *Radio) Run(sink func([]int16), onState func(bool), stop <-chan struct{}
 		err := r.session(sink, onState, stop)
 		r.mu.Lock()
 		was := r.tx.Swap(false)
-		r.online, r.key = false, false
+		pressed := r.pressed
+		r.online, r.key, r.pressed = false, false, false
 		r.mu.Unlock()
-		if was && r.Keyed != nil {
+		if was {
+			r.sum(time.Since(r.began))
+		}
+		if (was || pressed) && r.Keyed != nil {
 			r.Keyed(false)
 		}
 		onState(false)
@@ -207,18 +249,20 @@ func (r *Radio) Run(sink func([]int16), onState func(bool), stop <-chan struct{}
 	}
 }
 
-// find searches for the radio and wakes it.
-func (r *Radio) find(stop <-chan struct{}) (net.IP, error) {
+// find searches for the radio and wakes it. A given address is returned even if
+// nothing answers the search, with answered = false: through a VPN no broadcast
+// passes, but commands may.
+func (r *Radio) find(stop <-chan struct{}) (ip net.IP, answered bool, err error) {
 	c, err := listen(r.Local, 0)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer c.Close()
 	var to []net.IP
 	if r.IP != "" {
 		ip := net.ParseIP(r.IP).To4()
 		if ip == nil {
-			return nil, fmt.Errorf("sunsdr = %s ist keine IP-Adresse", r.IP)
+			return nil, false, fmt.Errorf("sunsdr = %s ist keine IP-Adresse", r.IP)
 		}
 		to = append(to, ip)
 	}
@@ -238,8 +282,8 @@ func (r *Radio) find(stop <-chan struct{}) (net.IP, error) {
 	for range 3 {
 		for _, ip := range to {
 			c.WriteToUDP(wakeUp(), &net.UDPAddr{IP: ip, Port: 9})
-			c.WriteToUDP(probe(magicPRO), &net.UDPAddr{IP: ip, Port: ctrlPort})
-			c.WriteToUDP(probe(magicDX), &net.UDPAddr{IP: ip, Port: ctrlPort})
+			c.WriteToUDP(probe(magicPRO), &net.UDPAddr{IP: ip, Port: r.Ctrl})
+			c.WriteToUDP(probe(magicDX), &net.UDPAddr{IP: ip, Port: r.Ctrl})
 		}
 		c.SetReadDeadline(time.Now().Add(time.Second))
 		for {
@@ -251,35 +295,35 @@ func (r *Radio) find(stop <-chan struct{}) (net.IP, error) {
 				continue
 			}
 			if b[0] == magicPRO {
-				return from.IP.To4(), nil
+				return from.IP.To4(), true, nil
 			}
 			dx = dx || b[0] == magicDX
 		}
 		select {
 		case <-stop:
-			return nil, errors.New("beendet")
+			return nil, false, errors.New("beendet")
 		default:
 		}
 	}
 	if dx {
-		return nil, errors.New("nur einen SunSDR2 DX gefunden; unterstützt wird der SunSDR2 PRO")
+		return nil, false, errors.New("nur einen SunSDR2 DX gefunden; unterstützt wird der SunSDR2 PRO")
 	}
-	return nil, errors.New("SunSDR2 PRO nicht gefunden (eingeschaltet? im selben Netz? ExpertSDR geschlossen?)")
+	if r.IP != "" {
+		return to[0], false, nil
+	}
+	return nil, false, errors.New("SunSDR2 PRO nicht gefunden (eingeschaltet? im selben Netz? ExpertSDR geschlossen?)")
 }
 
 type link struct {
 	ctrl, data *net.UDPConn
 	to, dto    *net.UDPAddr
+	ppm        float64
 	odd        bool // an answer to another command has been reported
 }
 
-// do sends a command and waits for the radio to answer.
-func (l *link) do(p []byte) bool { return l.ask(p, false) }
-
-// confirm is do for keying: only an answer with the command's own code counts.
-func (l *link) confirm(p []byte) bool { return l.ask(p, true) }
-
-func (l *link) ask(p []byte, strict bool) bool {
+// do sends a command and waits for the radio to answer. Only an answer with the
+// command's own code counts: a late one must not confirm another command.
+func (l *link) do(p []byte) bool {
 	var b [1500]byte
 	l.ctrl.SetReadDeadline(time.Now().Add(-time.Second)) // forget late answers
 	for {
@@ -297,7 +341,7 @@ func (l *link) ask(p []byte, strict bool) bool {
 		if n < 4 || !from.IP.Equal(l.to.IP) {
 			continue
 		}
-		if !strict || b[2] == p[2] {
+		if b[2] == p[2] {
 			return true
 		}
 		if !l.odd {
@@ -308,33 +352,51 @@ func (l *link) ask(p []byte, strict bool) bool {
 }
 
 func (l *link) tune(hz float64) bool {
+	hz /= 1 + l.ppm/1e6
 	a := l.do(freq(opFreq, hz))
 	return l.do(freq(opCompanion, hz)) || a
 }
 
 func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan struct{}) error {
-	ip, err := r.find(stop)
+	ip, answered, err := r.find(stop)
 	if err != nil {
 		return err
 	}
-	l := &link{to: &net.UDPAddr{IP: ip, Port: ctrlPort}, dto: &net.UDPAddr{IP: ip, Port: streamPort}}
-	if l.ctrl, err = listen(r.Local, ctrlPort); err != nil {
-		return fmt.Errorf("Port %d ist belegt – ExpertSDR oder ein anderes SunSDR-Programm schließen (%v)", ctrlPort, err)
+	l := &link{to: &net.UDPAddr{IP: ip, Port: r.Ctrl}, dto: &net.UDPAddr{IP: ip, Port: r.Stream}, ppm: r.PPM}
+	if l.ctrl, err = listen(r.Local, r.Ctrl); err != nil {
+		return fmt.Errorf("Port %d ist belegt – ExpertSDR oder ein anderes SunSDR-Programm schließen (%v)", r.Ctrl, err)
 	}
 	defer l.ctrl.Close()
-	if l.data, err = listen(r.Local, streamPort); err != nil {
-		return fmt.Errorf("Port %d ist belegt – ExpertSDR oder ein anderes SunSDR-Programm schließen (%v)", streamPort, err)
+	if l.data, err = listen(r.Local, r.Stream); err != nil {
+		return fmt.Errorf("Port %d ist belegt – ExpertSDR oder ein anderes SunSDR-Programm schließen (%v)", r.Stream, err)
 	}
 	defer l.data.Close()
 	l.data.SetReadBuffer(4 << 20)
 	miss := 0
-	for _, p := range initSequence(r.ExtRef) {
+	r.mu.Lock()
+	ant := r.Antenna
+	if r.hot.Load() {
+		ant = r.TXAntenna // it may still be transmitting: leave the relay alone
+	}
+	r.mu.Unlock()
+	for _, p := range initSequence(r.ExtRef, ant) {
 		if !l.do(p) {
 			if miss++; miss > 1 {
+				if !answered {
+					return fmt.Errorf("SunSDR2 PRO unter %s antwortet weder auf die Suche noch auf Befehle (UDP-Ports %d und %d richtig? eingeschaltet? VPN verbunden? benutzt ihn ein anderes Programm oder ein anderer Rechner?)", ip, r.Ctrl, r.Stream)
+				}
 				return errors.New("SunSDR antwortet nicht auf die Einschaltfolge")
 			}
 		}
 	}
+	// The link may have broken while transmitting, or this program been killed: first of all receive.
+	if r.hot.Load() {
+		log.Print("[sunsdr] Verbindung beim Senden abgerissen – schalte das Gerät auf Empfang")
+		r.settle(l)
+	} else {
+		l.do(u32(opMOX, 0))
+	}
+	settled := time.Now()
 	// Whatever happens: receive, then off.
 	defer func() {
 		if r.tx.Load() {
@@ -347,9 +409,10 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 	quit := make(chan struct{})
 	var wg sync.WaitGroup
 	var smu sync.Mutex // the sink takes one writer at a time
-	up := newUpsampler()
-	feed := func(i, q []float32) { smu.Lock(); sink(up.run(i, q)); smu.Unlock() }
+	up := dsp.NewRealUp(upNum, upDen)
+	feed := func(i, q []float32) { smu.Lock(); sink(up.Run(i, q)); smu.Unlock() }
 	r.lastK.Store(time.Now().UnixMilli())
+	r.seen.Store(false)
 	wg.Add(1)
 	go func() { defer wg.Done(); r.receive(l, feed, quit, fail) }()
 	defer func() { close(quit); l.data.SetReadDeadline(time.Now()); wg.Wait() }()
@@ -365,7 +428,7 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 	var center float64
 	att, drv := uint32(0x82), uint32(0)
 	r.att.Store(0)
-	var keyedAt time.Time
+	var keyedAt, heard time.Time // heard: last sign of life while transmitting, zero before the first
 	var txQuit chan struct{}
 	var txDone chan struct{}
 	endTX := func() {
@@ -380,9 +443,16 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 	defer t.Stop()
 	for {
 		r.mu.Lock()
-		wc, wf, wg, wp, key := r.center, r.carrier, r.gain, r.power, r.key
-		r.mu.Unlock()
+		wc, wf, wg, wp, wa, key := r.center, r.carrier, r.gain, r.power, r.Antenna, r.key
 		on := r.tx.Load()
+		tapped := r.pressed && !key && !on // released before it was keyed
+		if tapped {
+			r.pressed = false
+		}
+		r.mu.Unlock()
+		if tapped && r.Keyed != nil {
+			r.Keyed(false)
+		}
 		if on && time.Since(keyedAt) > r.TXLimit {
 			log.Printf("[sunsdr] Sendezeit von %v überschritten – zurück auf Empfang", r.TXLimit)
 			r.mu.Lock()
@@ -390,11 +460,19 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			r.mu.Unlock()
 			key = false
 		}
+		if key || r.hot.Load() {
+			wa = r.TXAntenna // back to the other one once it is known to receive
+		}
+		for n := 0; n < 3 && !on && wa != ant; n++ {
+			if l.do(u32(opAntenna, uint32(wa))) {
+				ant = wa
+			}
+		}
 		d := drive(wp)
 		switch {
 		case key && !on:
 			// Order as ExpertSDR does it: frequency, signal path, drive, transmit.
-			if !l.tune(wf) || !l.do(config(true)) || !l.do(u32(opDrive, d)) {
+			if wa != ant || !l.tune(wf) || !l.do(config(true)) || !l.do(u32(opDrive, d)) {
 				l.do(config(false))
 				r.mu.Lock()
 				r.key = false
@@ -402,11 +480,20 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 				return errors.New("SunSDR hat den Sendebefehl nicht bestätigt")
 			}
 			drv, center = d, 0
+			r.began = time.Now()
 			r.tx.Store(true) // from here on the radio may be transmitting
 			r.mod.start()
+			r.pkts.Store(0)
+			r.loud.Store(0)
+			r.fwd.Store(-1)
+			for len(r.beats) > 0 { // left from the last transmission
+				<-r.beats
+			}
 			txQuit, txDone = make(chan struct{}), make(chan struct{})
 			go func(q, done chan struct{}) { r.transmit(l, feed, q); close(done) }(txQuit, txDone)
-			ok := l.confirm(u32(opMOX, 1))
+			r.hot.Store(true)
+			heard = time.Time{}
+			ok := l.do(u32(opMOX, 1))
 			keyedAt = time.Now()
 			if !ok {
 				endTX()
@@ -416,6 +503,9 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			if r.Keyed != nil {
 				r.Keyed(true)
 			}
+			if r.lively {
+				heard = keyedAt
+			}
 			continue
 		case !key && on:
 			if !r.unkey(l) {
@@ -423,7 +513,11 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 				return errors.New("SunSDR bestätigt das Ende der Sendung nicht – bitte am Gerät prüfen!")
 			}
 			endTX()
+			r.sum(time.Since(keyedAt))
 			r.lastK.Store(time.Now().UnixMilli())
+			r.mu.Lock()
+			r.pressed = r.key
+			r.mu.Unlock()
 			r.tx.Store(false)
 			if r.Keyed != nil {
 				r.Keyed(false)
@@ -434,6 +528,10 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 				drv = d
 			}
 		default:
+			if r.hot.Load() && time.Since(settled) > 3*time.Second {
+				r.settle(l)
+				settled = time.Now()
+			}
 			if wc != center && l.tune(wc) {
 				center = wc
 			}
@@ -455,7 +553,14 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			return err
 		case <-r.wake:
 		case <-t.C:
-			l.do(command(opAlive, make([]byte, 4)))
+			alive := l.do(command(opAlive, make([]byte, 4)))
+			switch {
+			case !r.tx.Load():
+			case alive:
+				heard, r.lively = time.Now(), true
+			case !heard.IsZero() && time.Since(heard) > 2*time.Second: // only if it answers at all while transmitting
+				return errors.New("SunSDR antwortet beim Senden nicht mehr – Sendung abgebrochen, bitte am Gerät prüfen!")
+			}
 		}
 	}
 }
@@ -465,12 +570,42 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 func (r *Radio) unkey(l *link) bool {
 	n := 0
 	for i := 0; i < 8 && n < 2; i++ {
-		if l.confirm(u32(opMOX, 0)) {
+		if l.do(u32(opMOX, 0)) {
 			n++
 		}
 	}
 	l.do(config(false))
+	if n == 2 {
+		r.hot.Store(false)
+	}
 	return n == 2
+}
+
+// sum tells what went to the radio: its own reading shows whether it made any power.
+func (r *Radio) sum(d time.Duration) {
+	out := "keine Leistungsmessung vom Gerät"
+	if f := r.fwd.Load(); f >= 0 {
+		out = fmt.Sprintf("Leistungsanzeige des Geräts %d", f)
+	}
+	r.mu.Lock()
+	power, socket := r.power, r.TXAntenna
+	r.mu.Unlock()
+	r.mod.mu.Lock()
+	gaps, over := r.mod.gaps, r.mod.over
+	r.mod.mu.Unlock()
+	log.Printf("[sunsdr] Sendung %.1f s an Buchse %d: %d Pakete, Aussteuerung %d %%, Leistung %d %%, %s, Ton %d-mal ausgegangen, %d ms verworfen",
+		d.Seconds(), socket, r.pkts.Load(), r.loud.Load()/10, power, out, gaps, over*1000/micRate)
+	r.rec.save()
+}
+
+// settle ends a transmission of an earlier session. Until the radio confirms
+// it, PTT is refused and it is tried again.
+func (r *Radio) settle(l *link) {
+	if r.unkey(l) {
+		log.Print("[sunsdr] Gerät ist auf Empfang")
+	} else {
+		log.Print("[sunsdr] SunSDR bestätigt den Empfang nicht – bitte am Gerät prüfen, ob es noch sendet!")
+	}
 }
 
 // receive takes the radio's packets and answers each with silence, without
@@ -502,7 +637,10 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 			continue
 		}
 		if b[2] == 0 && b[3] == 0x1F { // supply voltage, current, temperature
-			v, a := float64(binary.LittleEndian.Uint16(b[16:]))/10, float64(binary.LittleEndian.Uint16(b[14:]))/100
+			v, a := float64(binary.LittleEndian.Uint16(b[16:]))/10, max(0, float64(int16(binary.LittleEndian.Uint16(b[14:])))/100) // -0.01 A seen while receiving
+			if r.tx.Load() {
+				r.fwd.Store(max(r.fwd.Load(), int64(binary.LittleEndian.Uint16(b[8:]))))
+			}
 			c := math.Float32frombits(binary.LittleEndian.Uint32(b[18:]))
 			s := fmt.Sprintf("SunSDR2 PRO verbunden (%s), %.1f V, %.1f A, %.0f °C", l.dto.IP, v, a, c)
 			r.mu.Lock()
@@ -512,10 +650,18 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 			r.mu.Unlock()
 			continue
 		}
+		if n == pktSize && b[2] == iqTX && r.tx.Load() {
+			select {
+			case r.beats <- beat{binary.LittleEndian.Uint16(b[6:]), time.Now()}:
+			default: // transmit makes up for it
+			}
+			continue
+		}
 		if n != pktSize || b[2] != iqRX || b[9] != 0 {
 			continue
 		}
 		r.lastK.Store(time.Now().UnixMilli())
+		r.seen.Store(true)
 		if r.tx.Load() {
 			continue // the transmit loop keeps the time now
 		}
@@ -535,7 +681,7 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 		var pk float32
 		for x := range i {
 			p := b[pktHeader+6*x:]
-			q[x], i[x] = i24(p), i24(p[3:])
+			i[x], q[x] = i24(p), i24(p[3:]) // measured on a PRO: the other way round the spectrum is mirrored
 			pk = max(pk, q[x], -q[x], i[x], -i[x])
 		}
 		lv.see(pk)
@@ -549,38 +695,67 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 	}
 }
 
-// transmit sends a packet of samples exactly every 5.12 ms. The radio sends
-// nothing meanwhile, so the receive chain gets silence to keep its time.
+// beat is one of the empty packets the radio sends while transmitting.
+type beat struct {
+	seq uint16
+	at  time.Time
+}
+
+// transmit answers every packet of the radio with one of samples that has the
+// same number, as ExpertSDR does (recorded 2026-12-25): the radio sets the
+// time. The receive chain gets silence meanwhile to keep its own.
 func (r *Radio) transmit(l *link, feed func(i, q []float32), quit chan struct{}) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	const period = 5120 * time.Microsecond
+	const most = 64 // lost packets made up for, a third of a second
 	var iq [pktSamples]complex64
 	b := make([]byte, pktSize)
 	zero := make([]float32, int(RXRate/TXRate)*pktSamples)
-	next := time.Now()
-	for seq := uint16(0); ; seq++ {
-		r.mod.packet(&iq, next)
-		iqHeader(b, iqTX, seq)
-		for i, v := range iq {
-			putI24(b[pktHeader+6*i:], imag(v))
-			putI24(b[pktHeader+6*i+3:], real(v))
-		}
-		if d := time.Until(next); d > 1500*time.Microsecond {
-			time.Sleep(d - 1200*time.Microsecond)
-		}
-		for time.Now().Before(next) { // timers are not exact enough for the last bit
-			runtime.Gosched()
-		}
+	var next time.Time // the packets' own even time, for the edges of CW
+	var last uint16
+	first := true
+	for {
+		var t beat
 		select {
 		case <-quit:
 			return
-		default:
+		case t = <-r.beats:
 		}
-		l.data.WriteToUDP(b, l.dto)
-		feed(zero, zero)
-		if next = next.Add(period); time.Since(next) > 50*time.Millisecond {
-			next = time.Now()
+		n := int(int16(t.seq - last))
+		switch {
+		case first || n > most || n < -most: // a new count
+			if first {
+				r.mod.trim()
+			}
+			n, first = 1, false
+		case n <= 0: // late or twice
+			continue
+		}
+		last = t.seq
+		for k := n - 1; k >= 0; k-- {
+			// Packets held up come all at once later, so their time just goes on.
+			// It must not run ahead of the key: then it steps back once.
+			if d := time.Since(next); d > most*period {
+				next = time.Now()
+			} else if d < -20*time.Millisecond {
+				next = time.Now().Add(-100 * time.Millisecond)
+			}
+			r.mod.packet(&iq, next)
+			next = next.Add(period)
+			r.rec.out(&iq)
+			var pk float32
+			for _, v := range iq {
+				pk = max(pk, real(v)*real(v)+imag(v)*imag(v))
+			}
+			r.loud.Store(max(r.loud.Load(), int64(1000*math.Sqrt(float64(pk)))))
+			iqHeader(b, iqTX, t.seq-uint16(k))
+			for i, v := range iq {
+				putI24(b[pktHeader+6*i:], imag(v))
+				putI24(b[pktHeader+6*i+3:], real(v))
+			}
+			l.data.WriteToUDP(b, l.dto)
+			r.rec.sent(time.Since(t.at))
+			r.pkts.Add(1)
+			feed(zero, zero)
 		}
 	}
 }

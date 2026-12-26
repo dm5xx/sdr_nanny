@@ -2,7 +2,7 @@
 
 Windows program in Go: presents RX888 mk2, FTDX10 (+ SDRplay) and SunSDR2 PRO as **one** FlexRadio to an unchanged
 AetherSDR. General rules: `~/.claude/CLAUDE.md`. Shared knowledge (protocols, hardware): `~/knowledge`.
-kb: flexradio aethersdr tci cat ftdx10 sunsdr sdrplay rx888 openwebrx kiwisdr hamlib go golang playwright
+kb: flexradio aethersdr tci cat ftdx10 sunsdr sdrplay rx888 airspy openwebrx kiwisdr hamlib go golang playwright
 The user is new to Go: explain Go specifics briefly when they matter.
 
 ## Context (read before exploring; do not re-derive)

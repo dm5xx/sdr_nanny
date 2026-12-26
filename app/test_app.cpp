@@ -72,6 +72,25 @@ private slots:
         QCOMPARE(sUnits(-93, 50e6), "S9");
     }
 
+    void isDarkUnlessSwitchedOff() {
+        QVERIFY(Theme::isDark());
+        write("");
+        MainWindow w(args());
+        w.show();
+        const auto toggle = w.findChild<Toggle *>("dark");
+        QVERIFY(toggle->isChecked());
+        const auto dark = qApp->palette().color(QPalette::Window);
+        QVERIFY(dark.lightness() < 60);
+        toggle->click();
+        QVERIFY(!Theme::isDark() && qApp->palette().color(QPalette::Window).lightness() > 200);
+        shot(w, "light");
+        QVERIFY(!QSettings(QSettings::defaultFormat(), QSettings::UserScope, "SDR-Nanny", "SDR-Nanny").value("dark").toBool()); // remembered
+        toggle->click();
+        QCOMPARE(qApp->palette().color(QPalette::Window), dark);
+        shot(w, "dark");
+        end(w);
+    }
+
     void receivesAndSetsGain() {
         write("");
         MainWindow w(args());
@@ -125,7 +144,7 @@ private slots:
         MainWindow w(args());
         w.show();
         QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
-        w.open(1);
+        w.open(MainWindow::Settings);
         auto gain = w.findChild<QLineEdit *>("rx888-gain");
         QVERIFY(gain);
         QCOMPARE(gain->text(), "3");
@@ -140,6 +159,7 @@ private slots:
         gain->setText("9");
         auto port = w.findChild<QComboBox *>("ftdx10");
         port->setEditText("COM99");
+        w.findChild<Toggle *>("ftdx10-on")->click();
         w.findChild<Toggle *>("ftdx10-tx")->click();
         QString asked;
         w.ask = [&](const QString &q) { asked = q; return false; };
@@ -155,9 +175,189 @@ private slots:
         QVERIFY(text.contains("rx888-gain = 9") && text.contains("# dB") && text.contains("# mein Kommentar"));
         QVERIFY(text.contains("ftdx10 = COM99") && !text.contains("ftdx10-tx"));
         QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 25000);
-        w.open(0);
+        w.open(MainWindow::Home);
         QTRY_VERIFY(button(w, "Übersicht")->isChecked());
         shot(w, "transceiver");
+        end(w);
+    }
+
+    // Only what is switched on is searched and has its settings.
+    void switchesDevices() {
+        write("ftdx10 = COM99\nftdx10-on = false\nftdx10-tx = true\n");
+        MainWindow w(args());
+        w.show();
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
+        QCOMPARE(w.findChildren<SourceCard *>().size(), 1);
+        w.open(MainWindow::Devices);
+        const auto tab = [&](const QString &text) {
+            for (auto b : w.findChildren<QPushButton *>("tab"))
+                if (b->text() == text)
+                    return !b->isHidden();
+            return false;
+        };
+        QVERIFY(w.findChild<Toggle *>("rx888")->isChecked());
+        QVERIFY(tab("RX888") && !tab("FTDX10") && !tab("Airspy HF+ Discovery"));
+        auto save = button(w, "Speichern und neu starten");
+        QVERIFY(save->isVisible() && !save->isEnabled());
+
+        w.findChild<Toggle *>("ftdx10-on")->click(); // may transmit again: not without a question
+        QString asked;
+        w.ask = [&](const QString &q) { asked = q; return false; };
+        save->click();
+        QVERIFY(asked.contains("FTDX10"));
+        w.findChild<Toggle *>("ftdx10-on")->click();
+        QVERIFY(!save->isEnabled());
+
+        write("ftdx10 = COM99\nftdx10-on = 0\nftdx10-tx = true\nsunsdr-tx = true\n"); // edited meanwhile
+        w.findChild<Toggle *>("sunsdr-on")->click();
+        asked.clear();
+        save->click();
+        QVERIFY(asked.contains("SunSDR2"));
+        w.findChild<Toggle *>("sunsdr-on")->click();
+        write("ftdx10 = COM99\nftdx10-on = false\nftdx10-tx = true\n");
+
+        w.findChild<Toggle *>("discovery")->click();
+        w.findChild<Toggle *>("rx888")->click();
+        QVERIFY(!tab("RX888") && tab("Airspy HF+ Discovery"));
+        shot(w, "devices");
+        save->click();
+        QVERIFY(read().contains("discovery = true") && read().contains("rx888 = false"));
+        QTRY_VERIFY_WITH_TIMEOUT(pill(w) != "Bereit für AetherSDR", 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 25000);
+        w.open(MainWindow::Home);
+        QTRY_COMPARE(w.findChildren<SourceCard *>().size(), 1);
+        shot(w, "airspy");
+
+        w.open(MainWindow::Devices);
+        for (auto t : w.findChildren<Toggle *>())
+            if (t->isVisible() && !t->isChecked())
+                t->click();
+        w.open(MainWindow::Settings);
+        shot(w, "all");
+        QVERIFY(w.width() <= 1120);
+        button(w, "Verwerfen")->click();
+
+        w.open(MainWindow::Devices); // nothing left to receive with
+        w.findChild<Toggle *>("discovery")->click();
+        save->click();
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Angehalten", 15000);
+        shot(w, "nothing");
+        button(w, "Geräte öffnen")->click();
+        QVERIFY(button(w, "Geräte")->isChecked());
+        w.close();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.isVisible(), 12000);
+    }
+
+    void choosesOnTheMap() {
+        QFile f(dir.filePath("receivers.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        // no raw string: moc loses the class after one
+        f.write(QByteArray("[{'Kind':'KiwiSDR','URL':'http://list.example/','At':'2026-01-02T03:04:05Z','Receivers':["
+                           "{'Kind':'KiwiSDR','Name':'<b>Eins</b>','URL':'http://127.0.0.1:9','Place':'Köln, Germany','Lat':50.9,'Lon':7,'Hi':30000000,'Users':1,'Places':4,'Open':true},"
+                           "{'Kind':'KiwiSDR','Name':'Gesperrt','URL':'http://127.0.0.2:9','Place':'Perth','Lat':-32,'Lon':116,'Why':'Der Betreiber erlaubt nur den Browser.'}]},"
+                           "{'Kind':'OpenWebRX','URL':'http://other.example/','At':'2026-01-02T03:04:05Z','Error':'keine Antwort','Receivers':["
+                           "{'Kind':'OpenWebRX','Name':'Drei','URL':'http://127.0.0.3:9','Place':'Lima','Lat':-12,'Lon':-77,'Open':true}]}]").replace('\'', '"'));
+
+        f.close();
+        qputenv("SDR_NANNY_DIRECTORY", f.fileName().toUtf8());
+        write("");
+        MainWindow w(args());
+        w.show();
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
+        w.open(MainWindow::Map);
+        auto map = w.findChild<WorldMap *>();
+        const auto says = [&](const QString &text) {
+            for (auto l : w.findChildren<QLabel *>())
+                if (l->isVisible() && l->text().contains(text))
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(says("list.example"), 10000);
+        QVERIFY(says("keine Antwort"));
+        const auto click = [&](double lat, double lon) { QTest::mouseClick(map, Qt::LeftButton, {}, map->screen(lat, lon).toPoint()); };
+
+        click(-32, 116); // only for the browser
+        QTRY_VERIFY(says("erlaubt nur den Browser"));
+        QVERIFY(!button(w, "Als RX-Antenne hinzufügen"));
+        click(50.9, 7);
+        QTRY_VERIFY(says("<b>Eins</b>"));
+        button(w, "Als RX-Antenne hinzufügen")->click();
+        QTRY_VERIFY(says("KOELN"));
+        QVERIFY(!button(w, "Als RX-Antenne hinzufügen"));
+        w.findChild<QLineEdit *>("search")->setText("lima");
+        QTRY_VERIFY(says("Drei") && !says("<b>Eins</b>"));
+        button(w, "Zu OpenWebRX hinzufügen")->click();
+        QTRY_VERIFY(says("Port 8074"));
+        shot(w, "chosen");
+        button(w, "Speichern und neu starten")->click();
+        QVERIFY2(read().contains("kiwi = KOELN@http://127.0.0.1:9") && read().contains("openwebrx = http://127.0.0.3:9"), read());
+        QTRY_VERIFY_WITH_TIMEOUT(pill(w) != "Bereit für AetherSDR", 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 25000);
+        w.open(MainWindow::Home);
+        QTRY_VERIFY_WITH_TIMEOUT(says("KOELN"), 5000);
+        shot(w, "remote");
+        w.open(MainWindow::Map);
+        button(w, "Entfernen")->click();
+        QTRY_VERIFY(!says("KOELN"));
+        auto own = w.findChild<QLineEdit *>("own"); // one that is in no list, with a port of its own
+        own->setText("kein Rechner");
+        button(w, "Kiwi / Web-888")->click();
+        QVERIFY(says("keine Adresse"));
+        own->setText("192.0.2.5:8099");
+        button(w, "Kiwi / Web-888")->click();
+        QTRY_VERIFY(says("192.0.2.5:8099") && says("Hinzugefügt"));
+        shot(w, "own");
+        own->setText("proxy.example:80/kiwi2/");
+        button(w, "Kiwi / Web-888")->click();
+        QVERIFY(says("ohne Pfad") && !says("proxy.example"));
+        own->setText("ic7300.example:8073"); // the name belongs to the radio
+        button(w, "Kiwi / Web-888")->click();
+        QTRY_VERIFY(says("IC7300-2"));
+        const auto far = map->screen(-32, 116);
+        map->zoomBy(4, map->screen(50.9, 7)); // stays under the cursor
+        QVERIFY(QLineF(map->screen(-32, 116), far).length() > 100);
+        end(w);
+        qunsetenv("SDR_NANNY_DIRECTORY");
+    }
+
+    void antennaNames() {
+        Receiver r;
+        r.place = "Sankt Pölten / Süd, Austria";
+        QCOMPARE(MapPage::antennaName(r, {}), "SANKT-POELTE");
+        QCOMPARE(MapPage::antennaName(r, {"SANKT-POELTE"}), "SANKT-POELTE-2");
+        r.place = "東京";
+        QCOMPARE(MapPage::antennaName(r, {}), "KIWI");
+    }
+
+    void ownAddresses() {
+        QCOMPARE(MapPage::ownAddress(" 192.168.1.50:8099 "), "http://192.168.1.50:8099");
+        QCOMPARE(MapPage::ownAddress("kiwi.local"), "http://kiwi.local:8073");
+        QCOMPARE(MapPage::ownAddress("https://sdr.example/"), "https://sdr.example");
+        for (const char *bad : {"", "a b", "ftp://x", "a@b", "a,b", "x:99999", "http://"})
+            QCOMPARE(MapPage::ownAddress(bad), "");
+    }
+
+    // With the real lists, for a look at it: SDR_NANNY_DIRECTORY and SDR_NANNY_SHOTS must be set.
+    void looksLikeAMap() {
+        if (!qEnvironmentVariableIsSet("SDR_NANNY_DIRECTORY") || !qEnvironmentVariableIsSet("SDR_NANNY_SHOTS"))
+            QSKIP("no list, no pictures");
+        write("");
+        MainWindow w(args());
+        w.show();
+        w.open(MainWindow::Map);
+        auto map = w.findChild<WorldMap *>();
+        QTRY_VERIFY_WITH_TIMEOUT(w.findChildren<QLabel *>().size() && button(w, "Aktualisieren")->isEnabled(), 10000);
+        shot(w, "map");
+        map->zoomBy(9, map->screen(50.9, 9));
+        w.findChild<QLineEdit *>("search")->setText("dipole");
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 20; i++) {
+            map->zoomBy(i % 2 ? 1.1 : 1 / 1.1, {100, 100});
+            map->repaint();
+        }
+        qInfo() << "ms per picture" << t.elapsed() / 20.0;
+        shot(w, "europe");
         end(w);
     }
 
@@ -171,7 +371,7 @@ private slots:
             shown |= l->isVisible() && l->text().contains("quatsch");
         QVERIFY(shown);
         shot(w, "error");
-        w.open(1);
+        w.open(MainWindow::Settings);
         button(w, "Speichern und neu starten")->click();
         QVERIFY(read().contains("#quatsch = 1"));
         QTRY_COMPARE_WITH_TIMEOUT(pill(w), "Bereit für AetherSDR", 20000);
@@ -206,10 +406,10 @@ private slots:
     }
 
     void asksBeforeLosingChanges() {
-        write("");
+        write("discovery = true\nsdrplay-on = true\n");
         MainWindow w(args());
         w.show();
-        w.open(1);
+        w.open(MainWindow::Settings);
         w.findChild<QLineEdit *>("call")->setText("TEST");
         int n = 0;
         w.ask = [&](const QString &) { n++; return false; };
@@ -217,10 +417,12 @@ private slots:
         QCOMPARE(n, 1);
         QVERIFY(w.isVisible());
         for (int i = 0; auto b : w.findChildren<QPushButton *>("tab")) {
+            if (b->isHidden())
+                continue;
             b->click();
             shot(w, QString("settings%1").arg(i++));
         }
-        w.open(2);
+        w.open(MainWindow::Log);
         shot(w, "log");
         end(w);
     }

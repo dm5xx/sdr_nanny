@@ -21,9 +21,11 @@ public:
     // One-shot calls of the same program. An empty object and *error on failure.
     QJsonObject describe(QString *error) const;
     QString save(const QJsonObject &changes) const; // the error, or empty
+    void directory(bool fresh); // the receivers on the internet; directoryRead() follows
 
 signals:
     void state(const QJsonObject &info, const QJsonArray &slices);
+    void directoryRead(const QJsonObject &answer); // Parts or Error, see printDirectory in devices.go
     void logLine(const QString &line);
     void stopped(const QString &error); // empty if it was asked to and ended cleanly
 
@@ -36,8 +38,8 @@ private:
 
     QString program;
     QStringList args;
-    QProcess process;
-    QTimer impatience;
+    QProcess process, lookup;
+    QTimer impatience, lookupLimit;
     QByteArray logRest;
     QString error;
     bool asked = false;

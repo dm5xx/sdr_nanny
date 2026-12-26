@@ -29,6 +29,8 @@ type TRX struct {
 	up  bool   // guarded by Server.mu
 	pwr int    // last reported
 	led *slice // the slice the radio follows, guarded by Server.mu
+
+	remote bool // only the listening half of a Remote; not among Server.trxs
 }
 
 // AddTRX attaches a transceiver before Run. The rig has to call Changed and Keyed.
@@ -60,6 +62,19 @@ func (s *Server) txTRX() *TRX {
 		return l.trx
 	}
 	return nil
+}
+
+// follow hands the radio the slice it follows.
+func (t *TRX) follow(l *slice) {
+	if r, ok := t.rig.(*Remote); ok {
+		rit := 0.0
+		if l.rit {
+			rit = l.ritHz
+		}
+		r.Listen(l.p, rit)
+		return
+	}
+	t.rig.Follow(l.p.Freq, l.p.Mode)
 }
 
 // leader is the slice a transceiver follows: the transmit slice if it transmits
@@ -213,6 +228,9 @@ func (t *TRX) Keyed(on bool) {
 	if !on {
 		// A press that crossed this report would transmit with nobody in charge.
 		t.rig.PTT(false)
+		if t.mic != nil && !s.cwMode() {
+			t.mic.report(t.Name)
+		}
 		s.txBy, s.txT = nil, nil
 		s.cw.flush()
 		s.rejoin(t)
@@ -242,6 +260,7 @@ func (s *Server) key(x *session) bool {
 	}
 	if t.mic != nil && s.txBy == nil {
 		t.mic.out.Reset()
+		t.mic.began, t.mic.got, t.mic.lost, t.mic.why, t.mic.peak = time.Now(), 0, 0, "", 0
 	}
 	if !t.rig.PTT(true) {
 		return false
@@ -317,6 +336,13 @@ func (s *Server) tickTRX() {
 			t.pwr = p
 			for x := range s.sessions {
 				x.transmit()
+			}
+		}
+	}
+	for _, r := range s.sources {
+		if t := r.trx; t != nil && t.remote && r.online() {
+			if t.led = s.leader(t); t.led != nil {
+				t.follow(t.led) // also says that somebody still listens
 			}
 		}
 	}

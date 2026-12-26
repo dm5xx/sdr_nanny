@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"rx888flex/dsp"
 )
 
 // The radio's own receiver: the lines of its spectrum scope (command 27 00, IC-7300
@@ -145,33 +147,13 @@ func (s *IcomRX) Spectrum(c, span float64, out []float32) {
 	if need >= s.need || time.Since(s.needAt) > scopeOld { // the widest of several counts
 		s.need, s.needAt = need, time.Now()
 	}
-	n := float64(len(s.line))
-	for i := range out {
-		out[i] = -200
-		if !fresh {
-			continue
+	if !fresh {
+		for i := range out {
+			out[i] = -200
 		}
-		at := func(k float64) float64 { return (c - span/2 + k*span/float64(len(out)) - s.lo) / (s.hi - s.lo) * n }
-		a, b := at(float64(i)), at(float64(i+1)) // the pixel's edges in points
-		m := (a + b) / 2
-		if m < 0 || m >= n {
-			continue
-		}
-		var v float64
-		if b-a > .5 { // the strongest: between two points a narrow carrier would fade
-			for k := max(int(a), 0); k < min(int(math.Ceil(b)), len(s.line)); k++ {
-				v = max(v, float64(s.line[k]))
-			}
-		} else {
-			k := min(max(m-.5, 0), n-1)
-			j := int(k)
-			v = float64(s.line[j])
-			if j+1 < len(s.line) {
-				v += (float64(s.line[j+1]) - v) * (k - float64(j))
-			}
-		}
-		out[i] = float32(v*scopeStep + scopeFloor + s.Trim)
+		return
 	}
+	dsp.Plot(len(s.line), func(i int) float64 { return float64(s.line[i])*scopeStep + scopeFloor + s.Trim }, s.lo, s.hi, c, span, out)
 }
 
 // want is the half width to set at the radio; 0 = leave it alone.

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -178,7 +179,8 @@ func wsDial(raw string) (*wsConn, error) {
 	c.SetDeadline(time.Now().Add(8 * time.Second))
 	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
 		path, u.Host, base64.StdEncoding.EncodeToString(k[:]))
-	r := bufio.NewReaderSize(c, 64<<10)
+	head := &io.LimitedReader{R: c, N: 128 << 10} // the answer of a stranger
+	r := bufio.NewReaderSize(head, 64<<10)
 	resp, err := http.ReadResponse(r, nil)
 	if err != nil || resp.StatusCode != 101 {
 		c.Close()
@@ -187,6 +189,7 @@ func wsDial(raw string) (*wsConn, error) {
 		}
 		return nil, err
 	}
+	head.N = math.MaxInt64
 	c.SetDeadline(time.Time{})
 	return &wsConn{c: c, r: r, client: true}, nil
 }

@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
 
@@ -38,7 +39,7 @@ class Overview : public QScrollArea {
 public:
     Overview();
     void show(const QJsonObject &info, const QJsonArray &slices);
-    void clear(const QString &error); // the engine does not run
+    void clear(const QString &error, const QString &fix = {}); // the engine does not run; fix: what repair() opens
 
 signals:
     void gain(const QString &name, double db);
@@ -54,6 +55,7 @@ private:
     QFrame *notice;
     QLabel *noticeText;
     QWidget *noticeButtons;
+    QPushButton *noticeFix;
     QVBoxLayout *left, *right, *trxBox, *sliceBox;
     QHash<QString, SourceCard *> sources;
     Card *sliceCard, *clientCard;

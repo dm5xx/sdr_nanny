@@ -5,6 +5,8 @@ Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio n
 | Gerät | in AetherSDR |
 |---|---|
 | RX888 mk2 | RX-Antenne „RX888“, ganze Kurzwelle auf einmal |
+| Airspy HF+, Airspy HF+ Discovery | RX-Antennen „AIRSPYHF“ und „DISCOVERY“, 660 kHz am Stück, bis 31 MHz |
+| KiwiSDR und Web-888 im Internet | je eine RX-Antenne mit dem Namen des Ortes, auf der Weltkarte ausgesucht |
 | SDRplay am HF-Abgriff des FTDX10 | RX-Antenne „FTDX10“, 6 MHz am Stück |
 | FTDX10 | TX-Antenne „FTDX10“ |
 | Icom IC-7300, IC-7851, IC-7800 | TX-Antennen „IC7300“, „IC7851“, „IC7800“; auf Wunsch auch RX-Antennen mit demselben Namen (Ton und Wasserfall des Geräts), sonst Empfang über einen der anderen Empfänger |
@@ -14,8 +16,9 @@ Jeder Slice hat seine eigene RX-Antenne, alle laufen gemischt im selben Fenster.
 
 ## Einrichten
 
-1. ZIP entpacken und `sdr-nanny.exe` starten. Alle Dateien müssen im selben Ordner bleiben. Fragt die Windows-Firewall, den Zugriff für **private Netzwerke** erlauben. Warnt SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
-2. Unter „Einstellungen“ die Geräte eintragen, die du hast, und „Speichern und neu starten“ drücken. Gespeichert wird in `sdr-nanny.conf` neben dem Programm; die Datei lässt sich weiterhin auch mit dem Editor ändern, deine Kommentare bleiben erhalten.
+1. ZIP entpacken und `sdr-nanny.exe` starten. Alle Dateien müssen im selben Ordner bleiben, am besten in einem eigenen wie `C:\sdr-nanny`: In „Dokumente“ und auf dem Desktop kann der Ransomware-Schutz von Windows das Speichern verhindern. Fragt die Windows-Firewall, den Zugriff für **private Netzwerke** erlauben. Warnt SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“ (das Programm ist nicht signiert).
+2. Auf der Seite „Geräte“ einschalten, was du hast, und „Speichern und neu starten“ drücken. Nur eingeschaltete Geräte werden gesucht und haben eine Seite unter „Einstellungen“; FTDX10 und Icom brauchen dort noch ihre COM-Schnittstelle. Gespeichert wird in `sdr-nanny.conf` neben dem Programm; die Datei lässt sich weiterhin auch mit dem Editor ändern, deine Kommentare bleiben erhalten.
+   **Update von einer älteren Version:** Der RX888 ist nicht mehr von selbst eingeschaltet. Wer ihn benutzt und keine Zeile `rx888 = true` hat, schaltet ihn einmal ein. Alle anderen eingetragenen Geräte bleiben an.
 3. In AetherSDR das Radio „SDR-Nanny“ auswählen.
 
 Das Fenster startet den Funkteil `sdr-nanny-engine.exe` unsichtbar mit und beendet ihn beim Schließen; die Geräte gehen dabei auf Empfang, auch wenn das Fenster abstürzt. Die folgenden Abschnitte nennen die Einstellungen so, wie sie in `sdr-nanny.conf` heißen; im Fenster stehen dieselben mit deutschem Namen. Die alte Statusseite im Browser gibt es weiter unter http://localhost:8073, sie öffnet sich nicht mehr von selbst.
@@ -24,9 +27,13 @@ Von einem anderen Rechner im Netz geht es genauso. Über das Internet nur mit VP
 
 **RX888:** an eine USB-3-Buchse. Läuft er schon mit HDSDR oder SDR Console über den Cypress-Treiber, ist nichts zu tun. Meldet die Übersicht einen fehlenden Treiber: [Zadig](https://zadig.akeo.ie/) starten, „Options → List All Devices“, das Gerät mit der USB-ID **04B4 00F3** wählen, Treiber WinUSB installieren; danach dasselbe für die neue ID **04B4 00F1**. Unbedingt auf die ID achten: Zadig ersetzt den Treiber des gewählten Geräts.
 
-**SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A und RSP1B. Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
+**Airspy HF+ und HF+ Discovery** (noch nie an einem echten Gerät erprobt): einschalten und anstecken. SDR# und andere Programme müssen geschlossen sein. Das Fenster von 660 kHz folgt Slice und Panadapter; Slices außerhalb sind so lange stumm. VHF wird nicht benutzt. Die Pegel sind nicht geeicht (`discovery-trim`). Stecken mehrere, gehört die Seriennummer dazu (`discovery-serial`).
 
-**SunSDR2 PRO:** `sunsdr = auto` genügt, wenn er im selben Netz hängt. ExpertSDR muss geschlossen sein, beide zugleich geht nicht. SDR-Nanny weckt das Gerät, schaltet es ein und beim Beenden wieder ab. Das Empfangsfenster ist 300 kHz breit und folgt Slice und Panadapter; Slices außerhalb sind so lange stumm. Der RF-Gain-Regler schaltet Abschwächer und Vorverstärker in Stufen (-20, -10, 0, +10 dB). Die Pegel sind nicht geeicht (`sunsdr-trim`). Das Protokoll ist nicht vom Hersteller veröffentlicht, sondern von Funkamateuren entschlüsselt. Der SunSDR2 DX wird nicht unterstützt.
+**SDRplay:** die SDRplay-API 3.15 von sdrplay.com installieren; SDRuno und SDRconnect müssen geschlossen sein. Unterstützt sind RSPduo (ein Tuner), RSP1, RSP1A, RSP1B, RSP2 und RSP2pro, immer einer davon. Den Eingang von RSPduo und RSP2 wählt `sdrplay-ant` (A, B oder HiZ). Das 6-MHz-Fenster springt beim Bandwechsel mit; Slices auf anderen Bändern sind über diese Antenne so lange stumm. Die Pegel sind nicht geeicht (`sdrplay-trim`).
+
+**SunSDR2 PRO, Antennen und Frequenz:** Die beiden Kurzwellenbuchsen erscheinen in AetherSDR als Antennen `SUNSDR-1` und `SUNSDR-2`; umgeschaltet wird immer das ganze Gerät, also für alle Slices. Gesendet wird immer über die Buchse aus `sunsdr-ant`, die beim Start auch für den Empfang gilt. Liegen alle Sender um denselben Anteil daneben, mit `sunsdr-ppm` ausgleichen: Erscheint ein Sender auf 9,600 MHz um 100 Hz zu hoch, sind das 100 / 9,6 = 10,4 ppm, einzutragen als `-10.4`.
+
+**SunSDR2 PRO:** `sunsdr = auto` genügt, wenn er im selben Netz hängt. ExpertSDR muss geschlossen sein, beide zugleich geht nicht. SDR-Nanny weckt das Gerät, schaltet es ein und beim Beenden wieder ab. Das Empfangsfenster ist 300 kHz breit und folgt Slice und Panadapter; Slices außerhalb sind so lange stumm. Der RF-Gain-Regler schaltet Abschwächer und Vorverstärker in Stufen (-20, -10, 0, +10 dB). Die Pegel sind nicht geeicht (`sunsdr-trim`). Das Protokoll ist nicht vom Hersteller veröffentlicht, sondern von Funkamateuren entschlüsselt. Der SunSDR2 DX wird nicht unterstützt. Sind die Netzwerk-Ports am Gerät geändert (ab Werk UDP 50001 und 50002), dieselben bei `sunsdr-port` und `sunsdr-data-port` eintragen; SDR-Nanny benutzt sie auf beiden Seiten. Über ein VPN (z. B. WireGuard) die IP-Adresse des Geräts statt `auto` eintragen, denn die Suche kommt dort nicht durch. Es braucht etwa 16 Mbit/s, und immer nur ein Programm auf einem Rechner darf das Gerät benutzen. **Über ein VPN nicht senden:** Reißt die Verbindung dabei ab, kann SDR-Nanny das Gerät erst nach dem Neuverbinden auf Empfang schalten.
 
 ## Senden mit dem FTDX10
 
@@ -106,8 +113,20 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 ## Mit anderen Empfängern mischen
 
 - **Echtes FlexRadio:** AetherSDR mit dem Flex verbinden und SDR-Nanny als RX-Antenne vom Typ „Web-888“ hinzufügen (IP dieses Rechners, Port 8073). Darüber kommt nur der RX888, mit 12 kHz Audio-Abtastrate.
-- **KiwiSDR und Web-888 aus dem Internet** bindet AetherSDR selbst auf demselben Weg ein.
-- **OpenWebRX:** `openwebrx = http://adresse:port` eintragen; der Empfänger erscheint als Web-888 auf Port 8074. Er deckt nur das Band ab, das sein Betreiber eingestellt hat.
+- **OpenWebRX:** auf der Weltkarte wählen oder `openwebrx = http://adresse:port` eintragen und in AetherSDR als „Web-888“ mit der IP dieses Rechners hinzufügen; der Empfänger erscheint als Web-888 auf Port 8074. Er deckt nur das Band ab, das sein Betreiber eingestellt hat.
+
+Das Fenster ist ab Werk dunkel; der Schalter „Dunkles Design“ unten links stellt es auf hell um.
+
+## Weltkarte: Empfänger im Internet
+
+Die Seite „Weltkarte“ zeigt die öffentlichen KiwiSDR, Web-888 und OpenWebRX. Die Listen kommen aus dem Internet (rx.linkfanel.net für die KiwiSDR, rx-888.com, receiverbook.de), werden nur geladen, solange die Seite offen ist, und dann alle 15 Minuten erneuert. Ziehen und Mausrad bewegen die Karte, Zahlen stehen für mehrere Empfänger, die Suche findet Ort, Name und Antenne.
+
+**Eigener Empfänger:** Steht er nicht auf der Karte, unten rechts Adresse und Port eintippen (`192.168.1.50:8073`, ohne Port gilt 8073) und „Kiwi / Web-888“ oder „OpenWebRX“ drücken.
+
+- **KiwiSDR und Web-888** werden mit „Als RX-Antenne hinzufügen“ und „Speichern und neu starten“ zu RX-Antennen im Radio (`kiwi = NAME@http://adresse:port`, höchstens 8). In AetherSDR ist nichts einzutragen.
+- **Nur eine Frequenz je Empfänger**, wie beim Icom: Weitere Slices auf derselben Antenne sind stumm, wenn sie woanders stehen.
+- Ein Platz beim Betreiber wird nur belegt, solange ein Slice dort zuhört. Ist alles besetzt oder die Zeitgrenze erreicht, steht es in der Übersicht, und das Programm versucht es später wieder.
+- **Graue Empfänger:** Der Betreiber erlaubt nur den Browser oder sagt nichts dazu. Dann bleibt „Im Browser öffnen“. Die Liste der Web-888 nennt diese Angabe nicht, dort zeigt es sich erst beim Verbinden. Empfänger mit Passwort gehen nicht.
 
 ## Ausprobieren ohne Geräte
 
@@ -117,6 +136,8 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 
 | Anzeige | Abhilfe |
 |---|---|
+| „Noch kein Empfänger eingeschaltet“ | auf der Seite „Geräte“ einen einschalten oder auf der Weltkarte einen wählen |
+| „airspyhf.dll … fehlt“ | alle Dateien des ZIP müssen im selben Ordner liegen |
 | Radio fehlt in AetherSDR | Es erscheint erst, wenn mindestens ein Empfänger da ist. Danach Firewall prüfen. |
 | „hängt nur an USB 2“ oder „nur … % der Daten angekommen“ | andere USB-3-Buchse, kürzeres Kabel, kein passiver Hub |
 | „Rechner zu langsam“ | weniger Panadapter öffnen; `sdr-nanny-engine -bench` zeigt die Reserve |
@@ -132,11 +153,11 @@ Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W a
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.
 
-**Stand der Prüfung:** Alles ist gegen nachgebaute Geräte und einen nachgebauten AetherSDR-Client geprüft, noch nichts an echten Geräten. Nur OpenWebRX lief schon mit echten Servern im Internet.
+**Stand der Prüfung:** Alles ist gegen nachgebaute Geräte und einen nachgebauten AetherSDR-Client geprüft, noch nichts an echten Geräten. Nur OpenWebRX, KiwiSDR und Web-888 liefen schon mit echten Servern im Internet.
 
 ## Selbst übersetzen
 
-Der Funkteil braucht Go 1.27, das Fenster (`app/`) Qt 6, CMake und Ninja aus MSYS2 (UCRT64: `qt6-base`, `cmake`, `ninja`, `gcc`):
+Der Funkteil braucht Go 1.27, das Fenster (`app/`) Qt 6, CMake und Ninja aus MSYS2 (UCRT64: `qt6-base`, `cmake`, `ninja`, `gcc` und `libusb` für den Airspy HF+):
 
 ```
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Version 3.0

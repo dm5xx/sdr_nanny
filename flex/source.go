@@ -4,6 +4,7 @@ import (
 	"log"
 	"math"
 	"runtime"
+	"slices"
 	"sync/atomic"
 
 	"rx888flex/dsp"
@@ -20,6 +21,7 @@ type Source struct {
 	fe       FrontEnd
 	direct   Direct        // nil if the front end delivers samples
 	trx      *TRX          // the transceiver whose receiver this is, only with direct
+	inputs   Inputs        // nil if it has only one antenna socket
 	tuner    Tuner         // nil if the front end sees everything at once
 	base     atomic.Uint64 // radio frequency at 0 Hz of the sample stream
 	wb       *dsp.Wideband
@@ -35,6 +37,38 @@ type Source struct {
 	use, show, off, least float64 // see Tuner.Window
 }
 
+// Inputs is a front end with several antenna sockets, of which one is in use.
+// Each is offered as an antenna of its own; all slices of the receiver share it.
+type Inputs interface {
+	Inputs() []string
+	Input() string
+	SetInput(name string)
+}
+
+// antenna is the name clients see.
+func (r *Source) antenna() string {
+	if r.inputs != nil {
+		return r.inputs.Input()
+	}
+	return r.Name
+}
+
+func (r *Source) names() []string {
+	if r.inputs != nil {
+		return r.inputs.Inputs()
+	}
+	return []string{r.Name}
+}
+
+// connect switches to the socket called name and says whether that changed anything. Never while transmitting or about to.
+func (r *Source) connect(name string) bool {
+	if r.inputs == nil || name == r.inputs.Input() || !slices.Contains(r.inputs.Inputs(), name) || r.s.txOn.Load() || r.s.txT != nil {
+		return false
+	}
+	r.inputs.SetInput(name)
+	return true
+}
+
 // AddSource attaches a receiver before Run; fs is its true sample rate.
 func (s *Server) AddSource(name string, fs, trim float64, fe FrontEnd, workers int) *Source {
 	if workers <= 0 {
@@ -43,6 +77,7 @@ func (s *Server) AddSource(name string, fs, trim float64, fe FrontEnd, workers i
 	r := &Source{Name: name, FS: fs, Trim: trim, s: s, fe: fe, autoMax: 20, wb: dsp.NewWideband(workers)}
 	r.wide = &wideHub{r: r}
 	r.wb.Tick = func(n int64) { s.audioTick(r, float64(n)*dsp.Hop/r.FS*dsp.AudioRate) }
+	r.inputs, _ = fe.(Inputs)
 	if r.tuner, _ = fe.(Tuner); r.tuner != nil {
 		r.use, r.show, r.off, r.least = r.tuner.Window()
 		r.autoMax = float64(r.tuner.AutoMax())
@@ -76,11 +111,11 @@ func (r *Source) SetOnline(on bool) {
 		return
 	}
 	for _, p := range s.pans {
-		p.src = s.pick(p.want, p.src)
+		p.src = s.pickFor(p.center, p.want, p.src)
 		p.setSpan(p.span)
 	}
 	for _, l := range s.slices {
-		l.use(s.pick(l.want, l.src))
+		l.use(s.pickFor(l.p.Freq, l.want, l.src))
 	}
 	s.tellAntennas()
 }
@@ -111,7 +146,7 @@ func (s *Server) firstOnline() (d *Source) {
 
 func (s *Server) source(name string) *Source {
 	for _, r := range s.sources {
-		if r.Name == name {
+		if r.Name == name || slices.Contains(r.names(), name) {
 			return r
 		}
 	}
@@ -132,13 +167,33 @@ func (s *Server) pick(want string, cur *Source) *Source {
 	return s.sources[0]
 }
 
+// pickFor is pick for a change nobody asked for: it must not change the
+// frequency, and with it a transmitter, as long as some receiver reaches hz.
+func (s *Server) pickFor(hz float64, want string, cur *Source) *Source {
+	r := s.pick(want, cur)
+	if hz <= r.maxHz() {
+		return r
+	}
+	if cur != nil && cur.online() {
+		return cur
+	}
+	for _, o := range s.sources {
+		if o.online() && hz <= o.maxHz() {
+			return o
+		}
+	}
+	return r
+}
+
 // antennas lists what can be chosen; a chosen one that is away stays in the list.
 func (s *Server) antennas(cur string) string {
 	l, seen := "", false
 	for _, r := range s.sources {
-		if r.online() || r.Name == cur {
-			l += "," + r.Name
-			seen = seen || r.Name == cur
+		for _, n := range r.names() {
+			if r.online() || n == cur {
+				l += "," + n
+				seen = seen || n == cur
+			}
 		}
 	}
 	if !seen {
@@ -150,6 +205,9 @@ func (s *Server) antennas(cur string) string {
 func (r *Source) maxHz() float64 {
 	if r.direct != nil {
 		return r.direct.MaxHz()
+	}
+	if t, ok := r.fe.(interface{ MaxHz() float64 }); ok {
+		return t.MaxHz()
 	}
 	if r.tuner != nil {
 		return 60e6
@@ -176,6 +234,9 @@ func (r *Source) rel(hz float64) float64 {
 
 // span is the widest panadapter that makes sense.
 func (r *Source) span() float64 {
+	if d, ok := r.direct.(interface{ Span() float64 }); ok {
+		return d.Span()
+	}
 	if r.direct != nil {
 		return directSpan
 	}

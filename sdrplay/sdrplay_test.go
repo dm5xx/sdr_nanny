@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"math/cmplx"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestReal(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
-	for _, l := range [][]int{lnaTable(hwRSP1, false), lnaTable(hwRSPduo, false), lnaTable(hwRSPduo, true)} {
+	for _, l := range [][]int{lnaTable(hwRSP1, false), lnaTable(hwRSPduo, false), lnaTable(hwRSPduo, true), lnaTable(hwRSP2, false), lnaTable(hwRSP2, true)} {
 		for total := 20; total <= 59+l[len(l)-1]; total++ {
 			s, g := split(total, l)
 			if g < 20 || g > 59 || abs(l[s]+g-total) > 5 {
@@ -115,7 +116,27 @@ func TestDevice(t *testing.T) {
 	if !f.set.hiZ || f.set.freq != 7.35e6 || len(f.freq) != 1 || f.freq[0] != 14.35e6 || f.gains != 1 || !f.closed || n == 0 || d.NetGain() != 55 {
 		t.Errorf("%+v n=%d net=%v", f, n, d.NetGain())
 	}
-	for want, ok := range map[string]bool{"auto": true, "rsp1": true, "2222": true, "rsp1a": true, "9999": false} {
+	for ant, want := range map[string]setup{"A": {tuner: 1}, "B": {tuner: 1, portB: true}, "HiZ": {tuner: 1, hiZ: true}} {
+		f := &fake{list: []found{{hwRSP1, "1", true, 0}, {hwRSP2, "3333", true, 1}}, quit: make(chan struct{})}
+		d, _ := New("RSP2pro", ant, 0)
+		d.open = func() (api, error) { return f, nil }
+		stop, done := make(chan struct{}), make(chan struct{})
+		go func() { d.Run(func([]int16) {}, func(bool) {}, stop); close(done) }()
+		time.Sleep(50 * time.Millisecond)
+		close(stop)
+		<-done
+		if f.set.tuner != want.tuner || f.set.portB != want.portB || f.set.hiZ != want.hiZ {
+			t.Errorf("RSP2 %s: %+v", ant, f.set)
+		}
+	}
+	d.Want = "auto" // the first ones cannot be used: take the next
+	if g, err := d.pick([]found{{4, "4", true, 0}, {hwRSP1, "1", false, 1}, {hwRSP2, "2", true, 2}}); err != nil || g.serial != "2" {
+		t.Errorf("%+v %v", g, err)
+	}
+	if _, err := d.pick([]found{{hwRSP1, "1", false, 0}}); err == nil || !strings.Contains(err.Error(), "belegt") {
+		t.Error(err)
+	}
+	for want, ok := range map[string]bool{"rsp2": false, "auto": true, "rsp1": true, "2222": true, "rsp1a": true, "9999": false} {
 		d.Want = want
 		if _, err := d.pick(f.list); (err == nil) != ok {
 			t.Errorf("%s: %v", want, err)

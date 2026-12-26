@@ -5,10 +5,12 @@ import (
 	"math/cmplx"
 	"testing"
 	"time"
+
+	"rx888flex/dsp"
 )
 
 func TestInit(t *testing.T) {
-	seq := initSequence(false)
+	seq := initSequence(false, 1)
 	if len(seq) != 15 {
 		t.Fatal(len(seq))
 	}
@@ -40,7 +42,7 @@ func level(x []complex128, f float64) float64 {
 
 func TestUpsampler(t *testing.T) {
 	for _, f := range []float64{-125e3, -40e3, 0, 1234, 90e3, 125e3} {
-		u := newUpsampler()
+		u := dsp.NewRealUp(upNum, upDen)
 		var out []complex128
 		n := 0
 		for range 20 {
@@ -50,7 +52,7 @@ func TestUpsampler(t *testing.T) {
 				i[k], q[k] = float32(16384*c), float32(16384*s)
 				n++
 			}
-			for _, v := range u.run(i, q) {
+			for _, v := range u.Run(i, q) {
 				out = append(out, complex(float64(v)/32768, 0))
 			}
 		}
@@ -189,9 +191,9 @@ func TestCW(t *testing.T) {
 }
 
 func BenchmarkUpsampler(b *testing.B) {
-	u, i, q := newUpsampler(), make([]float32, 200), make([]float32, 200)
+	u, i, q := dsp.NewRealUp(upNum, upDen), make([]float32, 200), make([]float32, 200)
 	for b.Loop() {
-		u.run(i, q)
+		u.Run(i, q)
 	}
 }
 

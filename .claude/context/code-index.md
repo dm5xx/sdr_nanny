@@ -7,6 +7,12 @@
 - funcs: serveApp, newLossyWriter, defaults, describe, saveChanges, checkConfig
 - lossyWriter: Write, close
 
+### devices.go
+- types: toggle, airspyFlags
+- funcs: newToggle, switches, printDirectory
+- toggle: IsBoolFlag, String, Set, or
+- airspyFlags: define, check, open
+
 ### icom.go
 - types: icomFlags
 - icomFlags: define, check, attach
@@ -32,6 +38,25 @@ Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so 
 ### web.go
 - funcs: serveWeb, serveOWRX
 
+### airspyhf/api_other.go
+- funcs: openAPI
+
+### airspyhf/api_windows.go
+- types: lib, transfer, winAPI
+- funcs: load, openAPI
+- winAPI: call, List, Open, Start, Freq, Gain, Close
+
+### airspyhf/device.go
+Package airspyhf drives the Airspy HF+ and the Airspy HF+ Discovery through the maker's library (app/airspyhf, built as airspyhf.dll).
+- types: Model, sample, api, Device
+- funcs: ParseSerial, New, split
+- Device: say, State, kick, SetCenter, Window, MaxHz, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Run, others, pick, session
+
+### directory/directory.go
+Package directory collects the public lists of receivers on the internet for the map of the window: KiwiSDR, Web-888 and OpenWebRX.
+- types: Receiver, Source, Part, store
+- funcs: Get, fetch, clean, address, place, number, common, parseKiwi, parseWeb888, parseBook
+
 ### dsp/audio.go
 - types: Halver
 - funcs: heard
@@ -56,6 +81,11 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 - vfft: run
 - FFT: Forward, Inverse
 
+### dsp/realup.go
+- types: RealUp
+- funcs: NewRealUp, copysign
+- RealUp: Run
+
 ### dsp/receiver.go
 - types: RxParams, Receiver, lms
 - funcs: NewReceiver, limit, newLMS, abs32, kaiser, bessel
@@ -71,6 +101,11 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 ### dsp/split_amd64.go
 - funcs: split
 
+### dsp/stretch.go
+- types: Stretcher
+- funcs: Plot
+- Stretcher: SetRate, Push, Held, Pull
+
 ### firmware/firmware.go
 Package firmware carries the FX3 firmware image that is uploaded to the RX888 at every power-up
 
@@ -83,7 +118,7 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 ### flex/direct.go
 - types: Direct
 - Server: AddDirect
-- Source: Audio, RunAudio
+- Source: Audio, Play, RunAudio
 
 ### flex/kiwi.go
 - types: kiwiState, halfBand
@@ -109,6 +144,13 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - Server: panLoop
 - wideHub: render
 
+### flex/remote.go
+- types: Remote, errRemote
+- funcs: ParseRemotes, kiwiTune, rest, plain, hello, kiwiFields
+- Server: AddRemote
+- Remote: SetGain, NetGain, GainRange, FullScaleDBm, State, MaxHz, Span, Pitch, Level, Spectrum, PTT, Key, Online, Power, SetPower, Hints, Dial, Follow, Listen, wanted, say, connected, command, look, Run, session, common, sound, watched, pictures, waterfall, zoom, Pull
+- errRemote: Error
+
 ### flex/server.go
 Package flex makes a wideband receiver look like a FlexRadio on the network: discovery, the SmartSDR text protocol over TCP, and VITA-49 streams over UDP
 - types: Config, FrontEnd, Tuner, Server, Info, SliceInfo, SourceInfo, TRXInfo
@@ -130,18 +172,20 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - funcs: setReuse, setBroadcast
 
 ### flex/source.go
-- types: Source
-- Server: AddSource, tellAntennas, firstOnline, source, pick, antennas
-- Source: online, Sink, SetOnline, maxHz, baseHz, lo, rel, span, follow, window, view, SetGain, updateCal, calDB, EnableAutoGain, StartGain, UserGain, tick, Load
+- types: Source, Inputs
+- Source: antenna, names, connect, online, Sink, SetOnline, maxHz, baseHz, lo, rel, span, follow, window, view, SetGain, updateCal, calDB, EnableAutoGain, StartGain, UserGain, tick, Load
+- Server: AddSource, tellAntennas, firstOnline, source, pick, pickFor, antennas
 
 ### flex/trx.go
 - types: Rig, TRX
 - Server: AddTRX, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, rejoin, key, unkey, release, cwMode, tickTRX
-- TRX: SetRig, SetMic, name, Ready, arrive, Changed, Keyed
+- TRX: SetRig, SetMic, follow, name, Ready, arrive, Changed, Keyed
 
 ### flex/txaudio.go
 - types: Mic, txAudio, upsampler
+- funcs: refusal
 - Server: readTX, txPacket
+- txAudio: report
 - upsampler: run
 
 ### flex/vita.go
@@ -213,7 +257,7 @@ Package rx888 drives the RX888 mk2 (Cypress FX3 + LTC2208) directly through the 
 
 ### sdrplay/api_windows.go
 - types: lib, winAPI, sinks
-- funcs: load, openAPI, u32
+- funcs: load, openAPI, u32, setInput
 - winAPI: call, List, handle, Start, update, Freq, Gain, Ack, Close
 
 ### sdrplay/device.go
@@ -233,12 +277,12 @@ Package sdrplay drives RSP receivers through SDRplay's API 3 service.
 ### settings/file.go
 Package settings describes the options of SDR-Nanny for the window and edits sdr-nanny.conf without losing the comments in it.
 - types: File
-- funcs: Parse, Load, split, line, Normal
+- funcs: Parse, Load, split, line, blocked, Normal
 - File: Values, Set, Unset, Unknown, Disable, eachUnknown, Text, Save, Apply
 
 ### sim/iq.go
 - types: IQ
-- IQ: SetCenter, Window, AutoMax, State, Run
+- IQ: SetCenter, Window, RunReal, AutoMax, State, Run
 
 ### sim/sim.go
 Package sim generates a plausible shortwave spectrum in place of the RX888, so the whole chain can be tried without hardware.
@@ -283,14 +327,19 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 ### sunsdr/modulator.go
 - types: edge, modulator
 - funcs: newModulator, band
-- modulator: write, reset, setMode, key, start, design, block, limited, packet, cwPacket
+- modulator: write, reset, trim, setMode, key, start, design, block, limited, packet, cwPacket
 
 ### sunsdr/radio.go
-- types: Radio, leveller, link
+- types: Radio, leveller, link, beat
 - funcs: New, front, drive
-- Radio: say, kick, State, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Hints, Write, Reset, Run, find, session, unkey, receive, transmit
+- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Hints, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
 - leveller: see
-- link: do, confirm, ask, tune
+- link: do, tune
+
+### sunsdr/record.go
+- types: recorder
+- funcs: newRecorder, wav
+- recorder: start, in, out, sent, save
 
 ### sunsdr/sock_other.go
 - funcs: listen
@@ -298,28 +347,34 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 ### sunsdr/sock_windows.go
 - funcs: listen
 
-### sunsdr/upsample.go
-- types: upsampler
-- funcs: newUpsampler, copysign
-- upsampler: run
-
 ### sunsdr/wire.go
 Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - funcs: unhex, initSequence, config, command, u32, freq, probe, wakeUp, i24, putI24, iqHeader
 
 ## Tests
 - app_test.go
+- airspyhf/airspyhf_test.go
+- airspyhf/load_windows_test.go
+- directory/directory_test.go
+- directory/live_test.go
 - dsp/audio_test.go
 - dsp/channel_test.go
 - dsp/fft_test.go
 - dsp/receiver_test.go
+- dsp/stretch_test.go
 - flex/direct_test.go
+- flex/live_test.go
 - flex/owrx_test.go
+- flex/remote_test.go
 - flex/server_test.go
 - rig/ftdx10_test.go
 - rig/icom_test.go
 - rig/scope_test.go
 - rx888/rx888_test.go
+- sdrplay/api_windows_test.go
 - sdrplay/sdrplay_test.go
 - settings/settings_test.go
+- sunsdr/beat_test.go
+- sunsdr/link_test.go
+- sunsdr/live_test.go
 - sunsdr/sunsdr_test.go

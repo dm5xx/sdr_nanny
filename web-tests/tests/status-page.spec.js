@@ -69,6 +69,17 @@ test('a transceiver used as receiver has no converter and no gain', async ({ pag
   await expect(card(page).locator('.ga')).toBeVisible();
 });
 
+test('a receiver on the internet is not adjusted at the device', async ({ page, nanny }) => {
+  await patchInfo(page, (i) => {
+    i.Sources.push({ Name: 'WIEN', State: 'KiwiSDR <b>x</b>', Online: true, Direct: true, Remote: true, Gain: 0, Lo: 0, Hi: 0, AutoGain: false, PeakDBFS: 0, Blocks: 0, Lost: 0 });
+  });
+  await page.goto(nanny.url);
+  const kiwi = page.locator('#src section', { hasText: 'WIEN' });
+  await expect(kiwi.locator('.st')).toHaveText('KiwiSDR <b>x</b>');
+  await expect(kiwi.locator('.hi')).toContainText('nur beim Zuhören belegt');
+  await expect(kiwi.locator('.ga')).toBeHidden();
+});
+
 test('transceivers show their state, the lock and hints as text', async ({ page, nanny }) => {
   await patchInfo(page, (i) => {
     i.TRX = [{ Name: 'FTDX10', State: '14.074 MHz <b>x</b>', Mic: 'Mikrofon bereit', TX: false, Online: true, Hints: ['Menü prüfen'] }];

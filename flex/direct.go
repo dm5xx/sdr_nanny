@@ -66,6 +66,32 @@ func (r *Source) Audio(a []float32) {
 	s.audioTick(r, float64(len(a)))
 }
 
+// Play is the clock of a receiver without a sound card: every 20 ms it passes on
+// what pull fills in, until stop closes.
+func (r *Source) Play(pull func([]float32), stop <-chan struct{}) {
+	t := time.NewTicker(20 * time.Millisecond)
+	defer t.Stop()
+	a := make([]float32, 480)
+	start, sent := time.Now(), 0
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		due := int(time.Since(start).Seconds() * dsp.AudioRate)
+		if due-sent > dsp.AudioRate { // the computer was asleep
+			start, sent, due = time.Now(), 0, 0
+		}
+		for ; sent+len(a) <= due; sent += len(a) {
+			pull(a)
+			if r.online() {
+				r.Audio(a)
+			}
+		}
+	}
+}
+
 // RunAudio passes on what record delivers (48 kHz mono) until stop closes. When
 // nothing comes, silence keeps the time: other slices of the same client must
 // not stop because a sound card is missing.

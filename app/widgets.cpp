@@ -119,3 +119,40 @@ void Combo::paintEvent(QPaintEvent *e) {
     const QPointF c(width() - 17, height() / 2.0);
     p.drawPolyline(QPolygonF{{c.x() - 4, c.y() - 2}, {c.x(), c.y() + 2}, {c.x() + 4, c.y() - 2}});
 }
+
+Flow::~Flow() { qDeleteAll(items); }
+
+void Flow::setGeometry(const QRect &r) {
+    QLayout::setGeometry(r);
+    place(r, true);
+}
+
+QSize Flow::minimumSize() const {
+    QSize s;
+    for (auto i : items)
+        if (!i->isEmpty())
+            s = s.expandedTo(i->sizeHint());
+    const auto m = contentsMargins();
+    return s + QSize(m.left() + m.right(), m.top() + m.bottom());
+}
+
+int Flow::place(const QRect &outer, bool move) const {
+    const auto m = contentsMargins();
+    const QRect r = outer.marginsRemoved(m);
+    int x = r.x(), y = r.y(), row = 0;
+    for (auto i : items) {
+        if (i->isEmpty()) // hidden
+            continue;
+        const QSize s = i->sizeHint();
+        if (x > r.x() && x + s.width() > r.x() + r.width()) {
+            x = r.x();
+            y += row + spacing();
+            row = 0;
+        }
+        if (move)
+            i->setGeometry({{x, y}, s});
+        x += s.width() + spacing();
+        row = std::max(row, s.height());
+    }
+    return y + row - outer.y() + m.bottom();
+}

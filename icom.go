@@ -16,6 +16,7 @@ import (
 // icomFlags are the settings of one Icom; all models have the same ones.
 type icomFlags struct {
 	model                 rig.IcomModel
+	on                    *toggle
 	key                   string // prefix of the settings, e.g. ic7300
 	port, addr, cw, audio *string
 	rate, limit           *int
@@ -28,6 +29,7 @@ type icomFlags struct {
 func (f *icomFlags) define(fs *flag.FlagSet, m rig.IcomModel) {
 	f.model, f.key = m, strings.ToLower(m.Name)
 	n := m.Name
+	f.on = newToggle(fs, f.key+"-on", n+" benutzen (sonst, sobald "+f.key+" gesetzt ist)")
 	f.port = fs.String(f.key, "", n+": Schnittstelle für CI-V (COM7)")
 	f.rate = fs.Int(f.key+"-rate", 19200, "CI-V-Rate wie im Gerätemenü")
 	f.addr = fs.String(f.key+"-addr", "", fmt.Sprintf("CI-V-Adresse des Geräts, hexadezimal (sonst %02X)", m.Addr))
@@ -41,6 +43,11 @@ func (f *icomFlags) define(fs *flag.FlagSet, m rig.IcomModel) {
 }
 
 func (f *icomFlags) check() error {
+	if f.on.set && !f.on.on {
+		*f.port, *f.tx, *f.cw, *f.audio, *f.rx = "", false, "", "", ""
+	} else if f.on.set && *f.port == "" {
+		return fmt.Errorf("%s: bitte die CI-V-Schnittstelle auswählen (%s = COM…)", f.model.Name, f.key)
+	}
 	if *f.port == "" {
 		if *f.tx || *f.cw != "" || *f.audio != "" || *f.rx != "" {
 			return fmt.Errorf("%[1]s-tx, %[1]s-cw, %[1]s-audio und %[1]s-rx brauchen %[1]s = COM…", f.key)

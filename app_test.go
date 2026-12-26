@@ -20,8 +20,18 @@ import (
 func TestWindowKnowsEveryOption(t *testing.T) {
 	fs := flag.NewFlagSet("", flag.ContinueOnError)
 	define(fs)
-	known := map[string]bool{"config": true, "sim": true, "bench": true, "version": true, "list-audio": true, "no-browser": true, "app": true, "describe": true, "save": true}
+	known := map[string]bool{"config": true, "sim": true, "bench": true, "version": true, "list-audio": true, "no-browser": true, "app": true, "describe": true, "save": true, "directory": true}
 	for _, g := range settings.Groups() {
+		if g.Switch != "" {
+			o := fs.Lookup(g.Switch)
+			if o == nil || o.DefValue != "" || known[g.Switch] {
+				t.Errorf("%s: %q is no switch", g.Title, g.Switch)
+			}
+			if g.Connection != "" && fs.Lookup(g.Connection) == nil {
+				t.Errorf("%s: %q does not exist", g.Title, g.Connection)
+			}
+			known[g.Switch] = true
+		}
 		for _, f := range g.Fields {
 			o := fs.Lookup(f.Key)
 			if o == nil {
@@ -56,14 +66,50 @@ func TestCheckConfig(t *testing.T) {
 	defer func() { os.Args = old }()
 	os.Args = old[:1]
 	for text, bad := range map[string]string{
-		"": "", "rx888-gain = auto": "", "rx888-gain = laut": "Verstärkung", "sdrplay-gain =": "", "no-browser = true": "", "rx888 = false": "kein Empfänger",
+		"": "", "rx888-gain = auto": "", "rx888 = true\nrx888-gain = laut": "Verstärkung", "sdrplay-gain =": "", "no-browser = true": "", "rx888 = false": "",
+		"rx888 = ja": "true oder false", "kiwi = A@b.example, A@c.example": "schon vergeben", "kiwi = RX888@b.example": "schon vergeben", "ftdx10-on = true": "CAT-Schnittstelle",
+		"ftdx10-on = false\nftdx10-tx = true": "", "ic7300-on = true": "CI-V-Schnittstelle", "sdrplay-on = true": "", "airspyhf = true\nairspyhf-serial = quer": "Seriennummer", "discovery = true": "",
+		"sunsdr = auto\nsunsdr-port = 50002": "verschiedene Ports", "sunsdr = auto\nsunsdr-ant = 3": "1 oder 2", "sunsdr = auto\nsunsdr-ppm = 1000": "200 ppm", "sunsdr = auto\nsunsdr-data-port = 70000": "verschiedene Ports", "sunsdr = auto\nsunsdr-port = 51001\nsunsdr-data-port = 51002": "",
 		"ftdx10-tx = true": "ftdx10 = COM", "sunsdr-tx = true": "sunsdr = auto", "quatsch = 1": "unbekannte Einstellung",
 		"ic7300 = COM7\nic7300-addr = zz": "CI-V-Adresse", "slices = viele": "Zeile 1",
 	} {
 		p := filepath.Join(t.TempDir(), "x.conf")
 		os.WriteFile(p, []byte(text), 0o644)
-		err := checkConfig(p)
+		err := checkConfig(p, false)
 		if bad == "" && err != nil || bad != "" && (err == nil || !strings.Contains(err.Error(), bad)) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+// Nothing is searched unasked, and old files keep what they had.
+func TestSwitches(t *testing.T) {
+	for text, want := range map[string]string{
+		"": "", "ftdx10 = COM5": "ftdx10-on", "ftdx10 = COM5\nftdx10-on = false": "", "rx888 = true\nsunsdr = auto": "rx888 sunsdr-on", "discovery = true": "discovery",
+		"rx888 = TRUE\nftdx10 = COM5\nftdx10-on = 1": "rx888 ftdx10-on", "ftdx10 = COM5\nftdx10-on = 0": "",
+	} {
+		v := settings.Parse(text).Values()
+		switches(v, false)
+		on := ""
+		for _, g := range settings.Groups() {
+			if g.Switch != "" && v[g.Switch] == "true" {
+				on += " " + g.Switch
+			}
+		}
+		if strings.TrimSpace(on) != want {
+			t.Errorf("%q: %q", text, on)
+		}
+		fs := flag.NewFlagSet("", flag.ContinueOnError)
+		p := define(fs)
+		file := filepath.Join(t.TempDir(), "x.conf")
+		os.WriteFile(file, []byte(text), 0o644)
+		if err := readConfig(fs, file); err != nil {
+			t.Fatal(err)
+		}
+		if want != "" {
+			continue // would start looking
+		}
+		if err := p.run(make(chan struct{}), func(*flex.Server) {}); err != errNoReceiver {
 			t.Errorf("%q: %v", text, err)
 		}
 	}

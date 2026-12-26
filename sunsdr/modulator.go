@@ -36,6 +36,8 @@ type modulator struct {
 	going bool
 	mode  string
 	keys  []edge
+	gaps  int // times the audio ran out during this transmission
+	over  int // samples thrown away because too many were waiting
 
 	// only the transmit loop touches the rest
 	cur    string
@@ -80,12 +82,23 @@ func (m *modulator) write(x []float32) {
 	m.mic = append(m.mic, x...)
 	if n := len(m.mic) - micMax; n > 0 {
 		m.mic = m.mic[:copy(m.mic, m.mic[n:])]
+		m.over += n
 	}
 }
 
 func (m *modulator) reset() {
 	m.mu.Lock()
-	m.mic, m.going, m.keys = m.mic[:0], false, nil
+	m.mic, m.going, m.keys, m.gaps, m.over = m.mic[:0], false, nil, 0, 0
+	m.mu.Unlock()
+}
+
+// trim drops audio that has piled up before the radio was ready, or it would
+// stay behind for the whole transmission.
+func (m *modulator) trim() {
+	m.mu.Lock()
+	if n := len(m.mic) - prefill; n > 0 {
+		m.mic = m.mic[:copy(m.mic, m.mic[n:])]
+	}
 	m.mu.Unlock()
 }
 
@@ -157,7 +170,9 @@ func (m *modulator) block() (o [fold]complex64) {
 		m.going = true
 		n := copy(a[:], m.mic)
 		m.mic = m.mic[:copy(m.mic, m.mic[n:])]
-		m.going = n == fold
+		if m.going = n == fold; !m.going {
+			m.gaps++
+		}
 	}
 	m.mu.Unlock()
 	if mode != m.cur {
