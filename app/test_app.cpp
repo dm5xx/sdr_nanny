@@ -186,6 +186,21 @@ private slots:
         end(w);
     }
 
+    void showsTheRealFlexRadio() {
+        Overview o;
+        o.show({{"Online", true}}, {});
+        auto card = o.findChild<FlexCard *>();
+        QVERIFY(card && card->isHidden());
+        o.show({{"Online", true}, {"Flex", QJsonObject{{"Online", true}, {"State", "FLEX-6600 bereit"}, {"Entry", "Shack_via_SDR-Nanny"}}}}, {});
+        QVERIFY(!card->isHidden());
+        QStringList l;
+        for (auto x : card->findChildren<QLabel *>())
+            l << x->text();
+        QVERIFY(l.join('|').contains("FLEX-6600 bereit") && l.join('|').contains("Shack_via_SDR-Nanny"));
+        o.clear({});
+        QVERIFY(card->isHidden());
+    }
+
     void keepsTheLevelSetByHand() {
         Overview o;
         QSignalSpy sent(&o, &Overview::audio), kept(&o, &Overview::levelled);

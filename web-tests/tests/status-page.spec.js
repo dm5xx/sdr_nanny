@@ -51,6 +51,14 @@ test('a connected program is listed', async ({ page, nanny }) => {
   await expect(page.locator('#cl')).toHaveText('Noch keine');
 });
 
+test('a real FlexRadio is named with its entry in AetherSDR', async ({ page, nanny }) => {
+  await page.goto(nanny.url);
+  await expect(page.locator('#state')).toContainText('Bereit');
+  await expect(page.locator('#fx')).toBeHidden();
+  await patchInfo(page, (i) => { i.Flex = { Name: 'Shack', Entry: 'Shack_via_SDR-Nanny', State: 'FLEX-6600 bereit.', Online: true, Clients: 0 }; });
+  await expect(page.locator('#fx')).toContainText('Shack_via_SDR-Nanny');
+});
+
 test('warns when the converter overloads', async ({ page, nanny }) => {
   await patchInfo(page, (i) => { i.Sources[0].PeakDBFS = -0.5; });
   await page.goto(nanny.url);

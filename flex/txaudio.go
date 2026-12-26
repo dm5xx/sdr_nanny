@@ -62,7 +62,9 @@ func (s *Server) readTX(c *net.UDPConn) {
 				continue
 			}
 		}
-		s.txPacket(b[:n], from.IP)
+		if !s.relay.datagram(txPort, from, b[:n]) {
+			s.txPacket(b[:n], from.IP)
+		}
 	}
 }
 

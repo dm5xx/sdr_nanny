@@ -6,7 +6,8 @@ Devices -> `flex.Source` (RX antenna) -> `dsp/` (one large FFT, channelisation, 
 panadapters -> VITA-49/UDP to AetherSDR. AetherSDR commands (TCP 4992) -> `flex/session.go` -> `flex.TRX` (TX antenna,
 PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`. TX audio arrives on UDP 4991.
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
-`POST /api/gain`; the same port serves the RX888 in the Web-888/KiwiSDR protocol (`flex/kiwi.go`), other receivers with samples on fixed ports below it (`serveFace`).
+`POST /api/gain`; the same port serves the RX888 in the Web-888/KiwiSDR protocol (`flex/kiwi.go`), other receivers and the transceivers with a waterfall on fixed ports below it (`serveFace`). A transceiver follows its latest listener (`Source.follower`) only while no slice leads it.
+A real FlexRadio is passed on by `flex/relay.go` (TCP 4994, see `flex-proxy-plan.md`): one `relaySession` per client with its own UDP socket; `Relay.datagram` takes the client's packets out of our ports 4991 and 4993 first. `Server.mu` may be held when `Relay.mu` is taken, never the reverse. `Relay.Owed` reports a radio that did not confirm receive.
 Their listeners are `Source.guests`: like slices they move the window of a tuner; a waterfall alone never takes it from a listener (`look`). `flex/owrx.go` translates OpenWebRX.
 
 Switched on or not: every device has a switch option (`toggle` in `devices.go`, three states). Unset means on if its connection is

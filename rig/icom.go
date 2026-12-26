@@ -166,6 +166,9 @@ func (r *Icom) kick() {
 	}
 }
 
+// HasScope reports whether the radio sends the lines of its spectrum.
+func (m IcomModel) HasScope() bool { return m.scope > 0 }
+
 // Follow sets the radio to a frequency and mode; it returns at once.
 func (r *Icom) Follow(hz float64, mode string) {
 	r.mu.Lock()

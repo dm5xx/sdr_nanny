@@ -151,7 +151,7 @@ func TestServeApp(t *testing.T) {
 func TestAetherDevices(t *testing.T) {
 	want := map[string]bool{"": true} // the receivers on the internet
 	for _, g := range settings.Groups() {
-		if g.Switch != "" {
+		if g.Switch != "" && g.Switch != "flexradio-on" { // there AetherSDR does what it does at any FlexRadio
 			want[g.Switch] = true
 		}
 	}

@@ -70,8 +70,8 @@ func (f *icomFlags) check() error {
 	return nil
 }
 
-// attach adds the transceiver to the server; nil if it is not configured.
-func (f *icomFlags) attach(s *flex.Server, stop <-chan struct{}) *rig.Icom {
+// attach adds the transceiver to the server; nil if it is not configured. face offers its receiver at a real FlexRadio, too.
+func (f *icomFlags) attach(s *flex.Server, face func(*flex.Source), stop <-chan struct{}) *rig.Icom {
 	if *f.port == "" {
 		return nil
 	}
@@ -84,6 +84,9 @@ func (f *icomFlags) attach(s *flex.Server, stop <-chan struct{}) *rig.Icom {
 		rx.Trim = *f.trim
 		src := s.AddDirect(t, rx)
 		rx.Online = src.SetOnline
+		if f.model.HasScope() {
+			face(src)
+		}
 		go src.RunAudio((&sound.In{Name: *f.rx}).Run, stop)
 		log.Printf("%s empfängt auch selbst (RX-Antenne %s)", f.model.Name, src.Name)
 	}

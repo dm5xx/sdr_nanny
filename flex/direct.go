@@ -50,6 +50,9 @@ func (r *Source) Audio(a []float32) {
 			ears = append(ears, ear{l.rx, quiet || math.Abs(l.p.Freq-hz) > directEar})
 		}
 	}
+	for g := range r.guests {
+		ears = append(ears, ear{g.rx, quiet || math.Abs(g.p.Freq-hz) > directEar})
+	}
 	s.mu.Unlock()
 	dbm, pitch := r.direct.Level(), r.direct.Pitch()
 	var none []float32

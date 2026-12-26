@@ -411,6 +411,16 @@ func (s *Server) tickTRX() {
 		}
 	}
 	for _, r := range s.sources {
+		if t := r.trx; t != nil && !t.remote { // listeners at a real FlexRadio, if none of our slices wants the radio
+			if g := r.follower(); g != nil && t.led == nil && t.up && !g.told {
+				t.rig.Follow(g.p.Freq, g.p.Mode)
+				for o := range r.guests { // when this one leaves, the one before has to have the radio again
+					o.told = o == g
+				}
+			} else if g != nil && (t.led != nil || !t.up) {
+				g.told = false
+			}
+		}
 		if t := r.trx; t != nil && t.remote && r.online() {
 			if t.led = s.leader(t); t.led != nil {
 				t.follow(t.led) // also says that somebody still listens

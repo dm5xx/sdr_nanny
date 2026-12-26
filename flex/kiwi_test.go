@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"rx888flex/dsp"
 	"rx888flex/sim"
 )
 
@@ -160,4 +161,80 @@ func TestTunerAsWeb888(t *testing.T) {
 	if !row(zoom, 7.15e6, func(b []byte) bool { return int(b[512])-255 > -80 || int(b[511])-255 > -80 }) {
 		t.Error("ohne Hörer folgt das Fenster dem Wasserfall nicht")
 	}
+}
+
+// TestTransceiverAsWeb888: its dial follows who listens, as long as none of our slices has it.
+func TestTransceiverAsWeb888(t *testing.T) {
+	s, _, d, _, icom := directPair(t)
+	h := httptest.NewServer(d.KiwiHandler())
+	defer h.Close()
+	tick := func() (float64, string) {
+		s.tickTRX()
+		hz, m, _ := icom.Dial()
+		return hz, m
+	}
+	snd := faceClient(t, h.URL, "SND")
+	for _, c := range []struct {
+		set  string
+		hz   float64
+		mode string
+	}{
+		{"mod=lsb low_cut=-2900 high_cut=-100 freq=7090.000", 7.09e6, "LSB"},
+		{"mod=usb low_cut=100 high_cut=2900 freq=14200.000", 14.2e6, "USB"},
+		{"mod=cw low_cut=400 high_cut=800 freq=14019.400", 14.02e6, "CW"},
+	} {
+		snd.write(1, []byte("SET "+c.set))
+		until(t, c.set, func() bool { hz, m := tick(); return hz == c.hz && m == c.mode })
+	}
+	level := func(want float64) bool {
+		stop := make(chan struct{})
+		defer close(stop)
+		go d.Play(func(a []float32) { clear(a) }, stop)
+		return frames(t, snd, "SND", func(m []byte) bool {
+			got := float64(binary.BigEndian.Uint16(m[8:]))/10 - 127
+			return got > want-3 && got < want+3
+		})
+	}
+	if !level(-73) {
+		t.Error("kein Signal vom Transceiver")
+	}
+	icom.Follow(21e6, "USB") // somebody turned the knob: the listener must not hear another frequency
+	if !level(-127) {
+		t.Error("hört neben seiner Frequenz")
+	}
+
+	s.mu.Lock()
+	l := &slice{}
+	d.trx.led = l // a slice has the radio
+	g := d.follower()
+	if g == nil || !g.told {
+		t.Fatal("kein Hörer")
+	}
+	s.mu.Unlock()
+	wf := faceClient(t, h.URL, "W/F")
+	wf.write(1, []byte("SET zoom=9 cf=21000"))
+	if !frames(t, wf, "W/F", func(m []byte) bool { return binary.LittleEndian.Uint32(m[8:]) == 9 && m[16] == 255 && m[1039] == 255 }) {
+		t.Error("kein Wasserfall vom Transceiver") // the test's scope shows 0 dBm everywhere
+	}
+}
+
+// TestListenerBefore: when the last to tune leaves, the transceiver goes back to the one before.
+func TestListenerBefore(t *testing.T) {
+	s, _, d, _, icom := directPair(t)
+	a := &guest{p: dsp.RxParams{Freq: 7.1e6, Mode: "LSB"}, at: time.Now()}
+	b := &guest{p: dsp.RxParams{Freq: 14.2e6, Mode: "USB"}, at: time.Now().Add(time.Second)}
+	at := func(want float64) {
+		t.Helper()
+		s.tickTRX()
+		if hz, _, _ := icom.Dial(); hz != want {
+			t.Errorf("%.0f statt %.0f", hz, want)
+		}
+	}
+	d.guests[a] = true
+	at(7.1e6)
+	d.guests[b] = true
+	at(14.2e6)
+	delete(d.guests, b)
+	at(7.1e6)
+	delete(d.guests, a)
 }

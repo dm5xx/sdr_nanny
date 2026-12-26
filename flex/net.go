@@ -49,9 +49,9 @@ func reuse(_, _ string, c syscall.RawConn) error {
 	return err
 }
 
-// discoveryLoop announces the radio once a second on every interface, on this
+// announce tells of a radio once a second on every interface, on this
 // very PC (for a client next door on the loopback) and to any extra hosts.
-func (s *Server) discoveryLoop() {
+func (s *Server) announce(text func(ip string) string, online func() bool, stop <-chan struct{}) {
 	socks := map[string]net.PacketConn{}
 	var addrs []ifAddr
 	for n := 0; ; n++ {
@@ -86,7 +86,7 @@ func (s *Server) discoveryLoop() {
 			if err != nil {
 				return
 			}
-			if _, err := c.WriteTo([]byte(s.discoveryText(adv)), ua); err != nil {
+			if _, err := c.WriteTo([]byte(text(adv)), ua); err != nil {
 				c.Close()
 				delete(socks, from)
 			}
@@ -95,7 +95,7 @@ func (s *Server) discoveryLoop() {
 		if len(addrs) > 0 {
 			first = addrs[0].ip.String()
 		}
-		if s.online() {
+		if online() {
 			for _, a := range addrs {
 				send(a.ip.String(), a.bcast.String(), a.ip.String())
 			}
@@ -107,7 +107,7 @@ func (s *Server) discoveryLoop() {
 			}
 		}
 		select {
-		case <-s.stop:
+		case <-stop:
 			return
 		case <-time.After(time.Second):
 		}

@@ -81,8 +81,32 @@ func (k *kiwiState) users() (n int, list []string) {
 
 // guest is a listener on the Web-888 side; for the window of a tuner it counts like a slice.
 type guest struct {
-	rx *dsp.Receiver
-	p  dsp.RxParams // Freq is the radio frequency
+	rx   *dsp.Receiver
+	p    dsp.RxParams // Freq is the radio frequency
+	at   time.Time    // of the last tuning
+	told bool         // the transceiver has heard of it, see follower
+}
+
+// follower is the listener a transceiver follows while no slice needs it: who tuned last.
+func (r *Source) follower() (best *guest) {
+	for g := range r.guests {
+		if best == nil || g.at.After(best.at) {
+			best = g
+		}
+	}
+	return
+}
+
+// directTune turns the tuning of a Web-888 client, which knows CW as a sideband mode beside the carrier, into dial and mode.
+func directTune(p dsp.RxParams, mod string) dsp.RxParams {
+	switch mid := (p.Lo + p.Hi) / 2; {
+	case mod == "lsb":
+		p.Mode = "LSB"
+	case strings.HasPrefix(mod, "cw") && mid > 0:
+		p.Mode, p.Freq, p.Pitch = "CW", p.Freq+mid, mid
+		p.Lo, p.Hi = p.Lo-mid, p.Hi-mid
+	}
+	return p
 }
 
 func (g *guest) tune(r *Source) {
@@ -96,7 +120,7 @@ func (g *guest) tune(r *Source) {
 
 // kiwiSpan is the width of the bands from 0 Hz as told to clients.
 func (r *Source) kiwiSpan() float64 {
-	if r.tuner == nil {
+	if r.tuner == nil && r.direct == nil {
 		return r.FS / 2
 	}
 	return r.maxHz()
@@ -117,7 +141,7 @@ func (r *Source) KiwiHandler() http.Handler {
 				st, off = "offline", "yes"
 			}
 			name := r.s.cfg.Name
-			if r.tuner != nil {
+			if r.tuner != nil || r.direct != nil {
 				name += " " + r.Name
 			}
 			w.Header().Set("Content-Type", "text/plain")
@@ -288,6 +312,9 @@ func (r *Source) kiwiSound(c *wsConn, who string) {
 			default:
 				p.Mode = "USB"
 			}
+			if r.direct != nil {
+				p = directTune(p, kv["mod"])
+			}
 			r.kiwi.mu.Lock()
 			r.kiwi.freqs[ch] = fmt.Sprintf("%.3f kHz %s", hz/1000, kv["mod"])
 			r.kiwi.mu.Unlock()
@@ -329,6 +356,9 @@ func (r *Source) kiwiSound(c *wsConn, who string) {
 			r.guests[g] = true
 		}
 		g.p = p
+		if tuned {
+			g.at, g.told = time.Now(), false
+		}
 		if tuned && p.Freq <= r.maxHz() { // another control must not take the window back
 			r.follow(p.Freq)
 		}
@@ -424,7 +454,21 @@ func (r *Source) kiwiWaterfall(c *wsConn) {
 				a, b = px(base+r.FS/4-r.show), px(base+r.FS/4+r.show)
 			}
 			at := center - base
-			if a >= b {
+			if r.direct != nil {
+				for i := range db {
+					db[i] = -200
+				}
+				// The request sets the width of the radio's scope: only ask for what it can show.
+				if hz, _, ok := r.trx.rig.Dial(); ok && span <= 2*directSpan && math.Abs(center-hz) < span/2+directSpan {
+					r.direct.Spectrum(center, span, db)
+				}
+				for a < b && db[a] < -199 {
+					a++
+				}
+				for a < b && db[b-1] < -199 {
+					b--
+				}
+			} else if a >= b {
 				z.Idle()
 			} else if span <= dsp.MaxZoomSpan(r.FS) && a <= kiwiBins/2 && b >= kiwiBins/2 {
 				if !z.Render(at, span, db) {
@@ -438,6 +482,9 @@ func (r *Source) kiwiWaterfall(c *wsConn) {
 				}
 			}
 			cal := r.calDB()
+			if r.direct != nil {
+				cal = 0 // these are dBm
+			}
 			row := frame[16:]
 			for i := a; i < b; i++ {
 				row[i] = byte(min(max(float64(db[i])+cal+255, 0), 255))

@@ -86,6 +86,7 @@ type Server struct {
 	listeners map[*session]bool
 	sent      int // audio samples per client so far, for the tests
 	udp       *net.UDPConn
+	relay     *Relay // nil: no real FlexRadio
 }
 
 func New(cfg Config) *Server {
@@ -125,15 +126,19 @@ func (s *Server) housekeeping() {
 
 // Run serves until Close.
 func (s *Server) Run() error {
+	own := len(s.sources) > 0 || s.relay == nil // else only a real FlexRadio is passed on, and there is no radio of ours
 	lc := net.ListenConfig{Control: func(nw, ad string, c syscall.RawConn) error {
 		if runtime.GOOS == "windows" {
 			return nil // SO_REUSEADDR means something dangerous there
 		}
 		return reuse(nw, ad, c)
 	}}
-	ln, err := lc.Listen(context.Background(), "tcp4", fmt.Sprintf("%s:%d", s.cfg.IP, s.cfg.Port))
-	if err != nil {
-		return fmt.Errorf("TCP-Port %d ist belegt: %w", s.cfg.Port, err)
+	var ln net.Listener
+	var err error
+	if own {
+		if ln, err = lc.Listen(context.Background(), "tcp4", fmt.Sprintf("%s:%d", s.cfg.IP, s.cfg.Port)); err != nil {
+			return fmt.Errorf("TCP-Port %d ist belegt: %w", s.cfg.Port, err)
+		}
 	}
 	// A FlexRadio sends its streams from port 4993, and AetherSDR pings that port
 	// to open host firewalls for the way back.
@@ -148,7 +153,7 @@ func (s *Server) Run() error {
 	s.udp = pc.(*net.UDPConn)
 	s.udp.SetWriteBuffer(4 << 20)
 	go s.readUDP()
-	if s.canTX() {
+	if s.canTX() || s.relay != nil {
 		pc, err := ulc.ListenPacket(context.Background(), "udp4", fmt.Sprintf("%s:%d", s.cfg.IP, txPort))
 		if err != nil {
 			return fmt.Errorf("UDP-Port %d für das Sende-Audio ist belegt (läuft das Programm schon?): %w", txPort, err)
@@ -157,7 +162,15 @@ func (s *Server) Run() error {
 		go s.readTX(c)
 		go func() { <-s.stop; c.Close() }()
 	}
-	go s.discoveryLoop()
+	if s.relay != nil {
+		close(s.relay.open)
+	}
+	if !own {
+		<-s.stop
+		s.udp.Close()
+		return nil
+	}
+	go s.announce(s.discoveryText, s.online, s.stop)
 	go s.housekeeping()
 	go s.cw.run()
 	go func() { <-s.stop; ln.Close(); s.udp.Close() }()
@@ -188,7 +201,7 @@ func (s *Server) Close() { close(s.stop) }
 func (s *Server) readUDP() {
 	b := make([]byte, 2048)
 	for {
-		_, from, err := s.udp.ReadFromUDP(b)
+		n, from, err := s.udp.ReadFromUDP(b)
 		if err != nil {
 			select {
 			case <-s.stop:
@@ -198,16 +211,19 @@ func (s *Server) readUDP() {
 				continue
 			}
 		}
+		if s.relay.datagram(4993, from, b[:n]) {
+			continue
+		}
 		s.mu.Lock()
 		var hit *session
-		n := 0
+		same := 0
 		for x := range s.sessions {
 			if x.peer.Equal(from.IP) {
 				hit = x
-				n++
+				same++
 			}
 		}
-		if n == 1 {
+		if same == 1 {
 			if d := hit.dest.Load(); d == nil || d.Port != from.Port {
 				hit.dest.Store(&net.UDPAddr{IP: from.IP, Port: from.Port})
 			}
@@ -223,6 +239,7 @@ type Info struct {
 	Sources         []SourceInfo
 	TRX             []TRXInfo
 	Clients, Slices []string
+	Flex            *RelayInfo  `json:",omitempty"` // the real FlexRadio, if one is passed on
 	Detail          []SliceInfo `json:"-"`          // Slices for the window, not part of the web API
 	Unknown         []string    `json:",omitempty"` // what AetherSDR asked for and this program does not know
 }
@@ -292,6 +309,11 @@ func (s *Server) Info() Info {
 	}
 	for x := range s.sessions {
 		i.Clients = append(i.Clients, strings.TrimSpace(x.peer.String()+" "+x.program))
+	}
+	if s.relay != nil {
+		i.Flex = s.relay.info()
+		i.Online = i.Online || i.Flex.Online
+		i.Clients = append(i.Clients, s.relay.clients()...)
 	}
 	sort.Strings(i.Clients)
 	for _, r := range s.sources {

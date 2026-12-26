@@ -75,6 +75,18 @@ private:
     QJsonArray shown;
 };
 
+// The real FlexRadio that is passed on.
+class FlexCard : public Card {
+    Q_OBJECT
+public:
+    FlexCard();
+    void show(const QJsonObject &flex);
+
+private:
+    Pill *online;
+    QLabel *state, *text;
+};
+
 class Overview : public QScrollArea {
     Q_OBJECT
 public:
@@ -106,6 +118,7 @@ private:
     QPushButton *noticeFix;
     QVBoxLayout *left, *right, *trxBox, *sliceBox;
     QHash<QString, SourceCard *> sources;
+    FlexCard *flexCard;
     Card *sliceCard, *clientCard;
     QLabel *clientText;
     QHash<QString, TRXCard *> trxCards;

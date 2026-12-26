@@ -157,6 +157,11 @@ func define(fs *flag.FlagSet) *program {
 		airspys[i].define(fs, m)
 	}
 
+	flexOn := newToggle(fs, "flexradio-on", "echtes FlexRadio durchreichen (sonst, sobald flexradio gesetzt ist)")
+	flexAddr := fs.String("flexradio", "", "echtes FlexRadio: auto oder die IP-Adresse; es erscheint in AetherSDR als zweites Radio")
+	flexPort := fs.Int("flexradio-port", 4994, "TCP-Port, auf dem AetherSDR das FlexRadio hier findet")
+	flexRecord := fs.Bool("flexradio-record", false, "Gespräch mit dem FlexRadio ohne persönliche Angaben aufzeichnen")
+
 	ftdxOn := newToggle(fs, "ftdx10-on", "FTDX10 benutzen (sonst, sobald ftdx10 gesetzt ist)")
 	ftdx := fs.String("ftdx10", "", "FTDX10: CAT-Schnittstelle (COM5; der Enhanced COM Port)")
 	catRate := fs.Int("ftdx10-cat-rate", 38400, "CAT-Rate wie im Gerätemenü")
@@ -226,6 +231,14 @@ func define(fs *flag.FlagSet) *program {
 		} else if *sun == "" {
 			*sun = "auto"
 		}
+		if *flexAddr = strings.TrimSpace(*flexAddr); !flexOn.or(*flexAddr != "") {
+			*flexAddr = ""
+		} else if *flexAddr == "" {
+			*flexAddr = "auto"
+		}
+		if *flexAddr != "" && (*flexPort < 1 || *flexPort > 65535 || *flexPort == *port) {
+			return errors.New("flexradio-port: ein anderer Port als der von SDR-Nanny selbst, 1 bis 65535")
+		}
 		if ftdxOn.set && !ftdxOn.on {
 			*ftdx, *cwPort, *micOut, *txOn = "", "", "", false
 		} else if ftdxOn.set && *ftdx == "" {
@@ -287,7 +300,7 @@ func define(fs *flag.FlagSet) *program {
 		if err := check(); err != nil {
 			return err
 		}
-		receivers := rxOn() || *rsp != "" || *sun != "" || len(remotes) > 0
+		receivers := *flexAddr != "" || rxOn() || *rsp != "" || *sun != "" || len(remotes) > 0
 		for i := range airspys {
 			receivers = receivers || airspys[i].on.or(false)
 		}
@@ -423,7 +436,7 @@ func define(fs *flag.FlagSet) *program {
 			start("FTDX10", r.Owed, func() { r.Run(stop) })
 		}
 		for i := range icoms {
-			if r := icoms[i].attach(s, stop); r != nil {
+			if r := icoms[i].attach(s, func(src *flex.Source) { face(5+i, icoms[i].model.Name, src) }, stop); r != nil {
 				start(r.Model.Name, r.Owed, func() { r.Run(stop) })
 			}
 		}
@@ -442,7 +455,19 @@ func define(fs *flag.FlagSet) *program {
 				t.SetMic(r, *sunMic, sunsdr.Delay)
 				log.Printf("SunSDR2 PRO – SENDEN ERLAUBT, höchstens %d s am Stück", *sunLimit)
 			}
-			source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1, r.Owed)
+			face(4, "SunSDR2 PRO", source("SUNSDR", sunsdr.Out, *sunTrim, *sunGain, r, r.Run, 1, r.Owed))
+		}
+		if *flexAddr != "" {
+			r := &flex.Relay{Radio: *flexAddr, Port: *flexPort}
+			if *flexRecord {
+				dir, err := os.UserCacheDir()
+				if err != nil {
+					return err
+				}
+				r.Record = filepath.Join(dir, "SDR-Nanny")
+			}
+			s.AddRelay(r)
+			start("FlexRadio", r.Owed, func() { r.Run(stop) })
 		}
 		for _, k := range remotes { // after the own receivers: these are preferred
 			src := s.AddRemote(k)

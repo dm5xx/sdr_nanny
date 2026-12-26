@@ -81,6 +81,11 @@ func Groups() []Group {
 		}})
 	}
 	g = append(g, []Group{
+		{Title: "FlexRadio", Maker: "FlexRadio", Switch: "flexradio-on", Connection: "flexradio", Note: "Ein echtes FlexRadio. Es erscheint in AetherSDR als zweites Radio „… via SDR-Nanny“, mit allem, was es kann. Gesendet wird damit wie direkt am Gerät; es gelten nur dessen eigene Grenzen.", Fields: []Field{
+			{Key: "flexradio", Label: "Gerät", Kind: Text, Options: opts("auto|automatisch suchen"), Help: "Oder die IP-Adresse des FlexRadio."},
+			{Key: "flexradio-port", Label: "TCP-Port für AetherSDR", Help: "Muss ein anderer sein als der von SDR-Nanny selbst."},
+			{Key: "flexradio-record", Label: "Gespräch aufzeichnen", Kind: Switch, Help: "Für die Weiterentwicklung: Befehle und Antworten ohne Rufzeichen, Seriennummer und Adressen, unter %LocalAppData%\\SDR-Nanny."},
+		}},
 		{Title: "FTDX10", Maker: "Yaesu", Switch: "ftdx10-on", Connection: "ftdx10", Note: "Folgt dem Slice, der in AetherSDR das TX trägt. " + txNote, Fields: []Field{
 			{Key: "ftdx10", Label: "CAT-Schnittstelle", Kind: Serial, Help: "Der „Enhanced COM Port“ aus dem Geräte-Manager."},
 			{Key: "ftdx10-cat-rate", Label: "CAT-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "115200"), Help: "Wie im Menü des FTDX10."},
@@ -135,7 +140,7 @@ func Groups() []Group {
 		{Key: "announce", Label: "AetherSDR über VPN", Help: "IP-Adressen von Rechnern außerhalb des eigenen Netzes, mit Komma getrennt."},
 		{Key: "ip", Label: "Nur diese eigene IP-Adresse", Help: "Leer: alle Netzwerke."},
 		{Key: "port", Label: "TCP-Port für AetherSDR"},
-		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port der Statusseite. Darüber benutzt AetherSDR an einem echten FlexRadio auch den RX888; SDRplay, Airspy HF+ und Discovery liegen 1, 2 und 3 darunter."},
+		{Key: "web", Label: "Web-888 und Statusseite", Help: "Adresse und Port der Statusseite. Darüber benutzt AetherSDR an einem echten FlexRadio auch den RX888; SDRplay, Airspy HF+, Discovery und SunSDR liegen 1 bis 4 darunter, die Icom mit Wasserfall 5 bis 9."},
 		{Key: "update", Label: "Neue Fassungen von SDR-Nanny", Kind: Choice, Options: opts("auto|laden und einspielen", "melden|nur melden", "aus|nicht suchen"),
 			Help: "Eingespielt wird nur, wenn AetherSDR nicht verbunden ist, oder beim Beenden. Deine Einstellungen bleiben."},
 		{Key: "swr-limit", Label: "SWR-Grenze beim Senden", Help: "1.5 bis 10, 0: aus. Ist das SWR länger als etwa eine halbe Sekunde höher, endet die Sendung, und das Senden bleibt gesperrt, bis du es in der Übersicht wieder freigibst. Für FTDX10 und SunSDR; der Antennentuner darf weiter abstimmen."},

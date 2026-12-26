@@ -138,10 +138,10 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 
 ### flex/kiwi.go
 - types: kiwiState, guest, halfBand
-- funcs: kiwiMsg, kiwiSet
+- funcs: directTune, kiwiMsg, kiwiSet
 - kiwiState: take, free, users
+- Source: follower, kiwiSpan, SetWebPort, KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, look
 - guest: tune
-- Source: kiwiSpan, SetWebPort, KiwiHandler, kiwiAuth, kiwiSound, kiwiWaterfall, look
 - halfBand: step
 
 ### flex/level.go
@@ -158,7 +158,7 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 ### flex/net.go
 - types: ifAddr
 - funcs: localAddrs, reuse
-- Server: discoveryLoop, routeTo, discoveryText
+- Server: announce, routeTo, discoveryText
 
 ### flex/owrx.go
 - types: OWRX, owrxSess, imaCodec
@@ -171,6 +171,19 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - funcs: blackLevel, wfPeriod
 - Server: selfView, panLoop
 - wideHub: render
+
+### flex/record.go
+- types: recorder, recorded
+- funcs: record, anonymous
+- recorder: put, line, packet, close, run
+
+### flex/relay.go
+- types: Relay, radioFacts, station, RelayInfo, relaySession
+- funcs: ours, discover, announced, ask, quoted, anyLine, clean1, sameHandle, localIP
+- radioFacts: learn, entry
+- Relay: learn, say, online, info, clients, Owed, Run, watch, find, discovery, serve, datagram
+- Server: AddRelay
+- relaySession: close, transmitting, guard, pass, pump, fromClient, fromRadio, upload, download, file, streams
 
 ### flex/remote.go
 - types: Remote, errRemote
@@ -264,6 +277,7 @@ Package rig drives a transceiver that follows the transmit slice.
 - funcs: sameMode, guards, hasData
 - guard: ask
 - Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, Owed, quiet, bus, unkey, poll, setMode, inPlace, session
+- IcomModel: HasScope
 
 ### rig/meter.go
 - types: output
@@ -435,6 +449,7 @@ Package update looks for a newer release on the web server, checks its signature
 - flex/live_test.go
 - flex/owrx_test.go
 - flex/pan_test.go
+- flex/relay_test.go
 - flex/remote_test.go
 - flex/server_test.go
 - flex/silent_test.go

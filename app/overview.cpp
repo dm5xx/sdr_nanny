@@ -28,6 +28,20 @@ static QHBoxLayout *pair(const QString &name, QLabel *value) {
     return h;
 }
 
+FlexCard::FlexCard() : Card(tr("Echtes FlexRadio")) {
+    top->addWidget(online = new Pill);
+    box->addWidget(state = label({}, "small", true));
+    box->addWidget(text = label({}, "small", true));
+}
+
+void FlexCard::show(const QJsonObject &f) {
+    const bool on = f["Online"].toBool();
+    online->set(on ? tr("erreichbar") : tr("nicht da"), on ? Pill::Good : Pill::Neutral);
+    state->setText(f["State"].toString());
+    text->setText(on ? tr("In AetherSDR als zweites Radio „%1“ wählen. Es kann dort alles, was es auch direkt kann, auch senden; es gelten die Grenzen des Geräts.").arg(f["Entry"].toString()) : QString());
+    text->setVisible(on);
+}
+
 SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {
     top->addWidget(online = new Pill);
     box->addWidget(state = label({}, "small", true));
@@ -283,6 +297,8 @@ Overview::Overview() {
     }
     v->addLayout(columns);
     v->addStretch();
+    left->addWidget(flexCard = new FlexCard);
+    flexCard->hide();
     left->addStretch();
     right->addLayout(trxBox = new QVBoxLayout);
     trxBox->setSpacing(16);
@@ -299,6 +315,7 @@ Overview::Overview() {
 }
 
 void Overview::clear(const QString &error, const QString &fix) {
+    flexCard->hide();
     noticeFix->setText(fix);
     flush();
     qDeleteAll(sources);
@@ -328,6 +345,8 @@ void Overview::show(const QJsonObject &info, const QJsonArray &slices) {
         }
         card->show(s);
     }
+    flexCard->setVisible(info["Flex"].isObject());
+    flexCard->show(info["Flex"].toObject());
     showTRX(info["TRX"].toArray());
     showSlices(slices);
     showClients(info["Clients"].toArray());

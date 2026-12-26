@@ -10,6 +10,7 @@ The user is new to Go: explain Go specifics briefly when they matter.
 1. `.claude/context/architecture.md` - data flow, runtime model, locks, hardware, domain rules. **Read first.**
 2. `.claude/context/code-index.md` - generated map of files, types and functions.
 3. `.claude/context/workflows.md` - build and test commands, gotchas.
+   Plans: `flex-proxy-plan.md` (real FlexRadio), `bridge-plan.md` (OpenWebRX port, next).
 4. `UEBERGABE.md` - German handover: user requirements, status, open points, protocol facts, reference repositories.
 
 Never read: `internal/xiph/` (vendored), `firmware/rx888.img`, `fertig/`, `web-tests/node_modules/`.
