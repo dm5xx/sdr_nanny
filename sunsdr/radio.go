@@ -62,11 +62,15 @@ type Radio struct {
 	loud  atomic.Int64 // its largest sample, in 1/1000 of full scale
 	rec   *recorder    // nil unless asked for
 	fwd   atomic.Int64 // highest output meanwhile as the radio reports it, no unit (about 130 at 20 W on 40 m); -1 before the first report
+	now   atomic.Int64 // the latest such report, -1 before the first
+	nowAt atomic.Int64 // when it came, unix ms
 	hot   atomic.Bool  // told to transmit and the end not confirmed yet; outlives a session
 	seen  atomic.Bool  // this session has got samples: the right radio, and the data port works
 	lastK atomic.Int64 // when the last sample packet arrived, unix ms
 	mod   *modulator
 	beats chan beat // the radio's clock while transmitting
+	own   *dsp.OwnSpec
+	onAir atomic.Uint64 // the frequency being transmitted on, Hz as float64 bits
 }
 
 func New(ip string) *Radio {
@@ -74,7 +78,7 @@ func New(ip string) *Radio {
 		ip = ""
 	}
 	return &Radio{IP: ip, Ctrl: CtrlPort, Stream: StreamPort, Antenna: 1, TXAntenna: 1, TXLimit: 3 * time.Minute, state: "nicht verbunden", center: 14.1e6, power: 20, drive: 100,
-		wake: make(chan struct{}, 1), mod: newModulator(), rec: newRecorder(), beats: make(chan beat, 256)}
+		wake: make(chan struct{}, 1), mod: newModulator(), rec: newRecorder(), beats: make(chan beat, 256), own: dsp.NewOwnSpec(TXRate)}
 }
 
 func (r *Radio) say(f string, a ...any) {
@@ -263,6 +267,34 @@ func (r *Radio) Effect(name string) string {
 func (r *Radio) Digital(on bool) { r.mod.setLevel(on) }
 
 func (r *Radio) Hints() []string { return nil }
+
+// Output is an estimate: the radio reports a number without a unit. The only known
+// point is about 128 at 20 W on 40 m (ExpertSDR3, 2026-12-25); that it goes with the voltage,
+// so the power with its square, is assumed and not measured.
+func (r *Radio) Output() (watts float64, ok bool) { return r.output(time.Now()) }
+
+// stale is generous: how often the radio reports while transmitting is not measured.
+const stale = 3 * time.Second
+
+func (r *Radio) report(n int64, at time.Time) { r.nowAt.Store(at.UnixMilli()); r.now.Store(n) }
+
+func (r *Radio) output(at time.Time) (watts float64, ok bool) {
+	n := r.now.Load()
+	if !r.tx.Load() || n < 0 {
+		return 0, false
+	}
+	if at.UnixMilli()-r.nowAt.Load() > stale.Milliseconds() {
+		return 0, true // the stream has broken off: do not go on showing power
+	}
+	v := float64(n) / 128
+	return 20 * v * v, true
+}
+
+// Transmitted is the spectrum of what is handed to the output stage, not of what
+// leaves the antenna: the radio delivers no samples while it transmits.
+func (r *Radio) Transmitted(c, span float64, db []float32) bool {
+	return r.tx.Load() && r.own.Render(c-math.Float64frombits(r.onAir.Load()), span, db)
+}
 
 // driveByte is the radio's setting for a share of full output, which goes with its square.
 func driveByte(percent int) uint32 { return uint32(math.Round(255 * math.Sqrt(float64(percent)/100))) }
@@ -538,11 +570,14 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			}
 			drv, center = d, 0
 			r.began = time.Now()
+			r.onAir.Store(math.Float64bits(wf))
+			r.own.Reset()
 			r.tx.Store(true) // from here on the radio may be transmitting
 			r.mod.start()
 			r.pkts.Store(0)
 			r.loud.Store(0)
 			r.fwd.Store(-1)
+			r.now.Store(-1)
 			for len(r.beats) > 0 { // left from the last transmission
 				<-r.beats
 			}
@@ -696,7 +731,9 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 		if b[2] == 0 && b[3] == 0x1F { // supply voltage, current, temperature
 			v, a := float64(binary.LittleEndian.Uint16(b[16:]))/10, max(0, float64(int16(binary.LittleEndian.Uint16(b[14:])))/100) // -0.01 A seen while receiving
 			if r.tx.Load() {
-				r.fwd.Store(max(r.fwd.Load(), int64(binary.LittleEndian.Uint16(b[8:]))))
+				p := int64(binary.LittleEndian.Uint16(b[8:]))
+				r.report(p, time.Now())
+				r.fwd.Store(max(r.fwd.Load(), p))
 			}
 			c := math.Float32frombits(binary.LittleEndian.Uint32(b[18:]))
 			s := fmt.Sprintf("SunSDR2 PRO verbunden (%s), %.1f V, %.1f A, %.0f °C", l.dto.IP, v, a, c)
@@ -808,9 +845,11 @@ func (r *Radio) transmit(l *link, feed func(i, q []float32), quit chan struct{})
 			for i, v := range iq {
 				putI24(b[pktHeader+6*i:], imag(v))
 				putI24(b[pktHeader+6*i+3:], real(v))
+				iq[i] = complex(real(v), -imag(v)) // the radio's mixer turns the sidebands round
 			}
 			l.data.WriteToUDP(b, l.dto)
 			r.rec.sent(time.Since(t.at))
+			r.own.Write(iq[:])
 			r.pkts.Add(1)
 			feed(zero, zero)
 		}

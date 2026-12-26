@@ -9,6 +9,25 @@ import (
 	"rx888flex/dsp"
 )
 
+// SelfView is a Rig whose own receiver is silent while it transmits, but which
+// knows the signal it makes: c and span in Hz on the air, levels in dB of full scale.
+type SelfView interface {
+	Transmitted(c, span float64, db []float32) bool
+}
+
+// ownTop is how far below the top of a panadapter a signal at full scale is
+// drawn. The scale of the band does not reach up to the power of a transmitter.
+const ownTop = 10
+
+// selfView is the transceiver to be shown instead of r's silence, nil while there is none; the caller holds mu.
+func (s *Server) selfView(r *Source) SelfView {
+	if !s.txOn.Load() || s.txT == nil || r.fe == nil || any(r.fe) != any(s.txT.rig) {
+		return nil
+	}
+	v, _ := s.txT.rig.(SelfView)
+	return v
+}
+
 const maxPan = 14.745601e6 // what AetherSDR allows on a 6700
 
 // pan is one panadapter with its waterfall. Fields are guarded by Server.mu.
@@ -43,6 +62,7 @@ func (s *Server) panLoop(p *pan) {
 	wfN := 0
 	var src *Source
 	var zoom *dsp.ZoomSpec
+	wasOwn := false
 	defer func() {
 		if src != nil {
 			src.wb.Remove(zoom.Ch)
@@ -54,6 +74,7 @@ func (s *Server) panLoop(p *pan) {
 		c, span, lo, hi, w, h := p.center, p.span, p.minDB, p.maxDB, p.xpix, p.ypix
 		nsrc := p.src
 		fps, avg, rate := p.fps, p.avg, p.wfRate
+		self := s.selfView(nsrc)
 		s.mu.Unlock()
 		if nsrc != src {
 			if src != nil {
@@ -88,7 +109,13 @@ func (s *Server) panLoop(p *pan) {
 			px, wp = make([]uint16, w), make([]int16, w)
 			wfN = 0
 		}
-		if src.direct != nil {
+		own := self != nil && self.Transmitted(c, span, db)
+		if own != wasOwn {
+			smooth, wfN, wasOwn = nil, 0, own
+		}
+		if own {
+			zoom.Idle()
+		} else if src.direct != nil {
 			src.direct.Spectrum(c, span, db)
 		} else if span <= dsp.MaxZoomSpan(src.FS) {
 			if !zoom.Render(c-base, span, db) {
@@ -100,7 +127,7 @@ func (s *Server) panLoop(p *pan) {
 				continue
 			}
 		}
-		if src.tuner != nil { // blank what lies outside the window
+		if src.tuner != nil && !own { // blank what lies outside the window
 			step := span / float64(w)
 			for i := range db {
 				if f := c - base - src.FS/4 - span/2 + (float64(i)+.5)*step; math.Abs(f) > src.show {
@@ -111,6 +138,9 @@ func (s *Server) panLoop(p *pan) {
 		cal := float32(src.calDB())
 		if src.direct != nil {
 			cal = 0 // dBm already
+		}
+		if own {
+			cal = float32(hi - ownTop)
 		}
 		if c-base != lastC || span != lastS {
 			smooth, wfN = nil, 0

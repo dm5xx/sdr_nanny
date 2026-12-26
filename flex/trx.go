@@ -305,6 +305,7 @@ func (s *Server) key(x *session) bool {
 			d.Digital(x.txDax)
 		}
 		t.mic.began, t.mic.got, t.mic.lost, t.mic.why, t.mic.peak = time.Now(), 0, 0, "", 0
+		t.mic.level = vu{}
 	}
 	if !t.rig.PTT(true) {
 		return false

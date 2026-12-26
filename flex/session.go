@@ -321,6 +321,9 @@ func (x *session) command(seq, cmd string) {
 					}
 				}
 			}
+			if v := m["show_tx_in_waterfall"]; v != "" {
+				s.hideTx = v == "0"
+			}
 			after = append(after, x.transmit) // what no radio has goes back to the true value
 			if v, ok := num(m["rfpower"]); ok {
 				if t := s.txTRX(); t != nil && t.TX && t.up {
@@ -407,8 +410,8 @@ func (x *session) transmit() {
 	if n := x.s.tuned; n != nil {
 		p = n.power // not the lowered one
 	}
-	x.status("transmit pitch=%.0f rfpower=%d tunepower=%d mox=0 tune=%d vox_enable=0 compander=0 mic_boost=0 mic_bias=0 mic_acc=0 max_power_level=%d mic_selection=%s dax=%d speed=%d break_in=1 break_in_delay=%d%s",
-		x.pitch, p, x.tunePwr, b2i(x.s.tuned != nil && !x.s.tuned.over && x.s.txBy == x), top, x.mic, b2i(x.txDax), w, h, more)
+	x.status("transmit pitch=%.0f rfpower=%d tunepower=%d mox=0 tune=%d vox_enable=0 compander=0 mic_boost=0 mic_bias=0 mic_acc=0 max_power_level=%d mic_selection=%s dax=%d speed=%d break_in=1 break_in_delay=%d show_tx_in_waterfall=%d%s",
+		x.pitch, p, x.tunePwr, b2i(x.s.tuned != nil && !x.s.tuned.over && x.s.txBy == x), top, x.mic, b2i(x.txDax), w, h, b2i(!x.s.hideTx), more)
 }
 
 // txStream is the id of the client's microphone stream; its DAX stream is one more.
@@ -465,6 +468,7 @@ func (x *session) subscribe(topic string) {
 			}
 		}
 	case "meter":
+		x.defineTXMeters()
 		for _, l := range x.mySlices() {
 			l.defineMeter()
 		}
@@ -1212,8 +1216,8 @@ func (x *session) meterLoop() {
 		if d == nil || !x.s.online() {
 			continue
 		}
-		var m []meterVal
 		x.s.mu.Lock()
+		m := x.txMeters()
 		for _, l := range x.mySlices() {
 			m = append(m, meterVal{meterBase + l.id, l.rx.SMeter()})
 		}

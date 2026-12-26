@@ -1,0 +1,98 @@
+package flex
+
+import (
+	"math"
+	"time"
+)
+
+// Transmit meters: AetherSDR shows forward power and microphone level only if the radio defines and sends them.
+
+const (
+	meterPower   = 1 // FWDPWR, dBm
+	meterMicPeak = 2 // dBFS
+	meterMic     = 3 // dBFS, average
+
+	quiet = -100.0 // dBFS, no audio
+)
+
+// Wattmeter is a Rig that measures its output while transmitting. There is no
+// meter for SWR: no radio here reports one, and none is made up.
+type Wattmeter interface {
+	Output() (watts float64, ok bool)
+}
+
+func (s *Server) hasWattmeter() bool {
+	for _, t := range s.trxs {
+		if _, ok := t.rig.(Wattmeter); ok && t.TX {
+			return true
+		}
+	}
+	return false
+}
+
+func (x *session) defineTXMeters() {
+	def := func(i int, src, name, unit, low, hi, desc string) {
+		x.status("meter %d.src=%s#%d.num=0#%d.nam=%s#%d.unit=%s#%d.low=%s#%d.hi=%s#%d.desc=%s#", i, src, i, i, name, i, unit, i, low, i, hi, i, desc)
+	}
+	if x.s.hasWattmeter() {
+		def(meterPower, "TX-", "FWDPWR", "dBm", "0.0", "50.0", "RF Power Forward")
+	}
+	if x.s.hasMic() {
+		def(meterMicPeak, "COD-", "MICPEAK", "dBFS", "-150.0", "20.0", "Signal strength of MIC output peak")
+		def(meterMic, "COD-", "MIC", "dBFS", "-150.0", "20.0", "Average signal strength of MIC output")
+	}
+}
+
+// txMeters are the values for one client now; the caller holds Server.mu.
+func (x *session) txMeters() (m []meterVal) {
+	s := x.s
+	if s.hasWattmeter() {
+		if !s.txOn.Load() {
+			m = append(m, meterVal{meterPower, 0}) // 0 dBm is what a FlexRadio reports without a carrier
+		} else if s.txT != nil {
+			if w, ok := s.txT.rig.(Wattmeter); ok {
+				if p, ok := w.Output(); ok {
+					m = append(m, meterVal{meterPower, max(0, 10*math.Log10(max(p, 1e-3)*1000))})
+				}
+			}
+		}
+	}
+	if s.hasMic() {
+		peak, mean := quiet, quiet
+		if s.txBy == x && s.txT != nil && s.txT.mic != nil {
+			peak, mean = s.txT.mic.level.read(time.Now())
+		}
+		m = append(m, meterVal{meterMicPeak, peak}, meterVal{meterMic, mean})
+	}
+	return
+}
+
+// vu is the level of the audio since it was last read.
+type vu struct {
+	peak, sum  float64
+	n          int
+	at         time.Time // of the last audio
+	last, mean float64   // dBFS, shown until the next packets arrive
+}
+
+func (v *vu) add(x []float32, now time.Time) {
+	for _, a := range x {
+		f := float64(a)
+		v.peak = max(v.peak, f, -f)
+		v.sum += f * f
+	}
+	v.n += len(x)
+	v.at = now
+}
+
+func (v *vu) read(now time.Time) (peak, mean float64) {
+	if v.n > 0 {
+		db := func(a float64) float64 { return max(quiet, 20*math.Log10(max(a, 1e-9))) }
+		v.last, v.mean = db(v.peak), db(math.Sqrt(v.sum/float64(v.n)))
+		v.peak, v.sum, v.n = 0, 0, 0
+	}
+	if now.Sub(v.at) > 300*time.Millisecond { // longer than the network's jitter
+		return quiet, quiet
+	}
+	return v.last, v.mean
+}

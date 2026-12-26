@@ -20,9 +20,15 @@ def wait(f, sec=5):
         time.sleep(.005)
     return True
 def client(hz=14.2, mode="USB"):
-    a = AE(); a.connect(); a.cmd("sub tx all"); pid = a.pan()[0]
+    a = AE(); a.connect(); a.cmd("sub tx all"); a.pid = pid = a.pan()[0]; a.cmd(f"display pan set {pid} center={hz} bandwidth=.04 min_dbm=-150 max_dbm=-50 average=0")
     a.sid = a.cmd(f"slice create pan={pid} freq={hz:.6f} mode={mode}")[1]
     a.did = int(a.cmd("stream create type=dax_tx")[1], 16); a.cmd("transmit set dax=1"); time.sleep(.6); return a
+OWN = (0, 0, 0, 0)
+def pan(a):
+    """strongest pixel of the last frame while keyed, relative to the carrier; the tone must have been on until now"""
+    global OWN
+    fr = a.frames[int(a.pid, 16)]
+    if fr: f = np.array(fr[-1][1]); k = f.argmin(); OWN = (len(fr), ((k + .5) / len(f) - .5) * 40000, -50 - f[k] * 100 / 599, -50 - np.median(f) * 100 / 599)
 def again(a, n):
     """The radio's only receiver was gone, so the client was dropped like by a radio switched off: wait and connect anew."""
     a.close(); ok = wait(lambda: s.on and sum("verbunden (" in l for l in lines) > n, 20); time.sleep(1); return ok and client()
@@ -60,9 +66,10 @@ check(lock(a) == "TRANSMITTING", "Interlock TRANSMITTING")
 f = struct.pack("<Q", 142000000); o = ops(n); m = [i for i, x in enumerate(o) if x[0] == 6][0]; o = o[m-4:m+1]
 check([x[0] for x in o] == [9, 8, 0x20, 0x17, 6] and o[0][1] == o[1][1] == f and o[2][1][0] == 0 and struct.unpack("<I", o[3][1])[0] == 128 and o[4][1][0] == 1,
       "Einschalten: Frequenz, Signalweg, Leistung (25 % = 128), Senden")
-dax(a, 1000, 1.6); n = len(s.log); check(unkey(a), "xmit 0 schaltet auf Empfang"); t = time.time(); time.sleep(.5)
+check(a.meters[1]["nam"] == "FWDPWR" and a.meters[2]["nam"] == "MICPEAK" and not any(m.get("nam") == "SWR" for m in a.meters.values()), "Leistung und Tonpegel definiert, kein erfundenes SWR")
+dax(a, 1000, 1.6); check(abs(a.mv[1] - 43) < .1 and abs(a.mv[2] + 6) < .5, f"beim Senden: {a.mv[1]:.1f} dBm, Ton {a.mv[2]:.1f} dBFS"); pan(a); n = len(s.log); check(unkey(a), "xmit 0 schaltet auf Empfang"); t = time.time(); time.sleep(.5)
 o = ops(n); check([x[0] for x in o[:3]] == [6, 6, 0x20] and o[0][1][0] == 0 and o[2][1][0] == 1, "Ausschalten: Empfang, dann Signalweg zurück")
-check(lock(a) == "READY" and s.iq[-1][0] < t + .05, "danach keine Sendepakete mehr")
+check(lock(a) == "READY" and s.iq[-1][0] < t + .05, "danach keine Sendepakete mehr"); check(a.mv[1] == 0 and a.mv[2] == -100, "Anzeigen danach auf Null")
 pk = [x for x in s.iq if x[1]]; at = np.array([x[0] for x in pk]); sq = [struct.unpack("<H", x[2][6:8])[0] for x in pk]
 check(all(len(x[2]) == 1210 and x[2][:6] == b"\x01\xff\xfd\xff\xb0\x04" and x[2][8:10] == b"\x02\x01" for x in pk), "Kopf der Sendepakete")
 check(sq == list(range(sq[0], sq[0] + len(sq))), f"{len(sq)} Pakete, Zähler lückenlos")
@@ -75,6 +82,11 @@ def ton(name, side):
     check(abs(hz - side * 1000) < 3 and abs(f.max() + 6.2) < .5, f"{name}: Ton bei {hz:+.0f} Hz im Basisband (soll {side * 1000:+d}), {f.max():.1f} dBFS")
     check(f.max() - img > 60, f"{name}: anderes Seitenband {f.max() - img:.0f} dB darunter"); check(lo > .3, f"{name}: {len(z) / TXRATE:.2f} s ohne Aussetzer")
 ton("USB", -1)
+check(OWN[0] and abs(OWN[1] - 1000) < 60 and abs(OWN[2] + 66.2) < 1.5 and OWN[3] < -145, f"eigenes Signal im Panorama: {OWN[1]:+.0f} Hz neben dem Träger, {OWN[2]:.1f} dBm, daneben {OWN[3]:.0f}")
+look = lambda: (time.sleep(1), a.clear(), time.sleep(.6), np.median(a.frames[int(a.pid, 16)][-1][1]))[-1]
+check(look() < 595, "danach wieder das Band")
+check(a.obj["transmit"].get("show_tx_in_waterfall") == "1", "Wasserfall beim Senden an"); a.cmd("transmit set show_tx_in_waterfall=0"); time.sleep(.3)
+check(a.obj["transmit"].get("show_tx_in_waterfall") == "0", "und abschaltbar"); a.t.shutdown(2); a.close(); time.sleep(.5); a = client(); S = f"slice {a.sid}"; check(a.obj["transmit"].get("show_tx_in_waterfall") == "0", "auch nach neuem Verbinden"); a.cmd("transmit set show_tx_in_waterfall=1")
 a.cmd(f"slice set {a.sid} mode=LSB"); a.cmd(f"slice tune {a.sid} 7.100000"); time.sleep(.5); s.iq.clear(); n = len(s.log); key(a); dax(a, 1000, 1.2); unkey(a); time.sleep(.4)
 ton("LSB", 1); check((9, struct.pack("<Q", 71000000)) in ops(n), "sendet auf der neuen Frequenz")
 
@@ -122,7 +134,7 @@ s.odd = {6}; c = links(); n = len(s.log); a.cmd("xmit 1", None); time.sleep(.2)
 check(wait(lambda: not s.keyed, 3), "falsche Bestätigung beim Senden: sofort zurück auf Empfang"); wait(lambda: any(l for l in lines if "nicht bestätigt" in l), 8)
 check(any("unerwartete Antwort auf Befehl 06" in l for l in lines) and any("nicht bestätigt" in l for l in lines), "und gemeldet"); s.odd = set()
 a = again(a, c); check(a and lock(a) == "READY", "danach wieder sendebereit")
-key(a); s.mute = {6}; c = links(); n = len(s.log); a.cmd("xmit 0"); wait(lambda: sum(x[0] == 6 for x in ops(n)) >= 8, 6)
+key(a); wait(lambda: lock(a) == "TRANSMITTING"); s.mute = {6}; c = links(); n = len(s.log); a.cmd("xmit 0"); wait(lambda: sum(x[0] == 6 for x in ops(n)) >= 8, 6)
 check(sum(x == (6, bytes(4)) for x in ops(n)) >= 8, "Empfang wird ohne Bestätigung wiederholt befohlen"); wait(lambda: any("bitte am Gerät prüfen" in l for l in lines), 8)
 check(any("bitte am Gerät prüfen" in l for l in lines), "und der Nutzer gewarnt"); s.mute = set(); a = again(a, c); check(a and lock(a) == "READY", "danach wieder sendebereit")
 a.cmd(f"slice set {a.sid} rxant=SUNSDR-2"); wait(lambda: s.ant == 2, 2); check(key(a), "getastet, dann reißt das Netz zum Gerät ab"); time.sleep(1); c = links(); s.dead = True; t0 = time.time()

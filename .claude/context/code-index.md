@@ -81,6 +81,11 @@ Package dsp holds the signal processing: a SIMD FFT for the wideband stream, the
 - vfft: run
 - FFT: Forward, Inverse
 
+### dsp/ownspec.go
+- types: OwnSpec
+- funcs: NewOwnSpec
+- OwnSpec: Reset, Write, Render
+
 ### dsp/realup.go
 - types: RealUp
 - funcs: NewRealUp, copysign
@@ -143,9 +148,9 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - imaCodec: nibble, withSync
 
 ### flex/pan.go
-- types: pan, wideHub
+- types: SelfView, pan, wideHub
 - funcs: blackLevel, wfPeriod
-- Server: panLoop
+- Server: selfView, panLoop
 - wideHub: render
 
 ### flex/remote.go
@@ -198,6 +203,12 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - Server: readTX, txPacket
 - txAudio: report
 - upsampler: run
+
+### flex/txmeter.go
+- types: Wattmeter, vu
+- Server: hasWattmeter
+- session: defineTXMeters, txMeters
+- vu: add, read
 
 ### flex/vita.go
 - types: vita, meterVal
@@ -349,7 +360,7 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 ### sunsdr/radio.go
 - types: Radio, leveller, link, beat
 - funcs: New, front, driveByte
-- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
+- Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Output, report, output, Transmitted, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
 - leveller: see
 - link: do, tune
 
@@ -377,14 +388,17 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - dsp/audio_test.go
 - dsp/channel_test.go
 - dsp/fft_test.go
+- dsp/ownspec_test.go
 - dsp/receiver_test.go
 - dsp/stretch_test.go
 - flex/direct_test.go
 - flex/live_test.go
 - flex/owrx_test.go
+- flex/pan_test.go
 - flex/remote_test.go
 - flex/server_test.go
 - flex/tune_test.go
+- flex/txmeter_test.go
 - rig/ftdx10_test.go
 - rig/icom_test.go
 - rig/scope_test.go
@@ -395,4 +409,5 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - sunsdr/beat_test.go
 - sunsdr/link_test.go
 - sunsdr/live_test.go
+- sunsdr/output_test.go
 - sunsdr/sunsdr_test.go

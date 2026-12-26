@@ -71,6 +71,7 @@ type Server struct {
 	tail     int      // counts key changes
 	ending   int      // the tail value whose release is under way
 	txOn     atomic.Bool
+	hideTx   bool // no own signal in the waterfall; a setting of the radio, as in a Flex
 
 	audioMu   sync.Mutex // slice audio FIFOs and stream tables
 	listeners map[*session]bool

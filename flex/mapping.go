@@ -111,7 +111,11 @@ func (t *TRX) mappings() (l []MappingInfo) {
 	add("DEXP, AM Carrier", false, "gibt es am Gerät nicht als Fernsteuerbefehl")
 	add("Mic Boost, Bias, ACC", false, "Schalter der Mikrofonbuchse eines Flex")
 	add("TX-Equalizer", false, "bitte am Gerät einstellen, falls vorhanden")
-	add("SWR- und Leistungsanzeige", false, "bitte am Gerät ablesen")
+	if _, ok := t.rig.(Wattmeter); ok {
+		add("Leistungsanzeige", true, "Messwert des Geräts, in Watt nur geschätzt; das SWR meldet es nicht")
+	} else {
+		add("SWR- und Leistungsanzeige", false, "bitte am Gerät ablesen")
+	}
 	if t.levelled() {
 		l = append(l, MappingInfo{"Audio-Pegel", "Ton zum Gerät, vor allem für Digimodes: so weit zurücknehmen, dass die ALC nicht anspricht", 1})
 	}

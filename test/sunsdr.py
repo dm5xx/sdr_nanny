@@ -16,7 +16,7 @@ class Sun:
         s.ctrl, s.data = ctrl, data
         s.c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.c.bind((ME, ctrl))
         s.d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.d.bind((ME, data)); s.d.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
-        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.ant = 0; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.lag = 0; s.skip = {}; s.when = []; s.iq = []
+        s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.ant = 0; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.lag = 0; s.skip = {}; s.when = []; s.iq = []; s.told = 0; s.fwd = 128
         s.lose = 0; s.beats = 0
         for t in (s.ctl, s.rx, s.tx, s.beat): threading.Thread(target=t, daemon=True).start()
     def ctl(s):
@@ -59,6 +59,7 @@ class Sun:
         seq = 0; n = 0; t = time.time(); rng = np.random.default_rng(1); N = 200 * 32
         while True:
             t += N / RATE; time.sleep(max(0, t - time.time()))
+            if s.keyed and s.on and not s.dead and time.time() - s.told > .1: s.told = time.time(); s.d.sendto(b"\x01\xff\x00\x1f" + bytes(4) + struct.pack("<H", s.fwd) + bytes(4) + struct.pack("<HHf", 0xFFFF, 136, 41) + bytes(12), (HOST, s.data))
             if not s.on or s.dead or s.keyed or time.time() - s.alive > 2: s.alive = min(s.alive, time.time()); n += N; continue
             k = np.arange(n, n + N) / RATE; n += N; att = {0x80: -20, 0x81: -10, 0x82: 0, 0x83: 10}[s.att]
             z = (rng.normal(size=N) + 1j * rng.normal(size=N)) * 10 ** ((-120 - 19 + att) / 20) * np.sqrt(RATE / 2800 / 2)
