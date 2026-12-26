@@ -30,6 +30,8 @@ type fakeYaesu struct {
 	ids  int  // sessions
 	dead bool // the link is lost
 	pc   string
+	lag  time.Duration        // until an answer arrives
+	when map[string]time.Time // last command of each kind: FA, TX0, TX1, PC, AC002
 
 	keepsTuning bool // whatever it is told
 }
@@ -37,6 +39,10 @@ type fakeYaesu struct {
 func (f *fakeYaesu) Close() error { return nil }
 
 func (f *fakeYaesu) Read(b []byte) (int, error) {
+	f.mu.Lock()
+	lag := f.lag
+	f.mu.Unlock()
+	time.Sleep(lag)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.dead {
@@ -57,6 +63,15 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 		f.hz, f.next = f.next, 0
 	}
 	c := strings.TrimSuffix(string(b), ";")
+	if f.when == nil {
+		f.when = map[string]time.Time{}
+	}
+	switch {
+	case len(c) > 2 && (c[:2] == "FA" || c[:2] == "PC"):
+		f.when[c[:2]] = time.Now()
+	case c == "TX0" || c == "TX1" || c == "AC002":
+		f.when[c] = time.Now()
+	}
 	ans := func(s string) { f.out = append(f.out, (c + s + ";")...) }
 	switch {
 	case c == "FA":
@@ -367,6 +382,51 @@ func TestFTDX10Keys(t *testing.T) {
 	r.Follow(14250000, "AM") // the slice has followed
 	r.PTT(true)
 	wait("sendet wieder", func() bool { return len(f.keyed()) == 2 })
+}
+
+// WSJT-X gives up for good when "transmitting" is not reported within a second of its
+// request, network and AetherSDR included.
+func TestFTDX10KeysInTime(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1", lag: 30 * time.Millisecond}
+	r, wait, events := startYaesu(t, f)
+	for range 5 {
+		began := time.Now()
+		r.PTT(true)
+		wait("gemeldet", func() bool { e := events(); return e[len(e)-1] == "true" })
+		if d := time.Since(began); d > 700*time.Millisecond {
+			t.Fatalf("erst nach %v gemeldet", d)
+		}
+		r.PTT(false)
+		wait("Empfang", func() bool { e := events(); return e[len(e)-1] == "false" })
+		time.Sleep(130 * time.Millisecond) // another place in the round of questions
+	}
+}
+
+// The radio answers at once, its relays and its power amplifier need longer.
+func TestFTDX10Settles(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "1"}
+	r, wait, events := startYaesu(t, f)
+	gap := func(from, to string) {
+		t.Helper()
+		f.with(func() {
+			if d := f.when[to].Sub(f.when[from]); d < 140*time.Millisecond {
+				t.Errorf("%s nur %v nach %s", to, d, from)
+			}
+		})
+	}
+	r.Follow(14200000, "USB")
+	r.PTT(true)
+	wait("sendet", func() bool { e := events(); return e[len(e)-1] == "true" })
+	gap("FA", "TX1")
+	r.PTT(false)
+	wait("Empfang", func() bool { e := events(); return e[len(e)-1] == "false" })
+	r.SetPower(90)
+	wait("Leistung", func() bool { ok := false; f.with(func() { ok = f.pc == "090" }); return ok })
+	gap("TX0", "PC")
+	r.Follow(7100000, "LSB")
+	r.AntennaTuner(true)
+	wait("Tuner", func() bool { ok := false; f.with(func() { _, ok = f.when["AC002"] }); return ok })
+	gap("FA", "AC002")
 }
 
 // A press taken back while the radio is still changing over must not transmit.

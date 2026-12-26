@@ -33,6 +33,9 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 - The key that signs releases is `~/.sdr-nanny/update.key`, not in the repository. Lost: no installed program accepts an update any more. Leaked: make a new one and a release with it.
 - WinSCP sessions have a local folder of their own: `get x` / `put x` without an absolute local path works there and overwrites files (happened 2026-12-26 in another project).
 
+- Keying must be reported within 1 s: WSJT-X (TCI) then says "TCI failed to set ptt" and stays disconnected until it is restarted. Serial ports need `promptReads`
+  (rig/serial_windows.go), else every CAT answer costs the full read timeout (found 2026-12-26 at a real FTDX10: 1.1-1.5 s). AetherSDR's own log (Store version):
+  `%LocalAppData%\Packages\AetherSDR.*\LocalCache\Local\AetherSDR\logs`; it shows `xmit 1` and `interlock state=TRANSMITTING` with times.
 - `moc` loses every class after a raw string literal `R"(…)"` in `test_app.cpp` ("undefined reference to vtable").
 - Never more than two window tests or `-sim` engines at once: each needs about three cores; with three `-describe` took over 10 s and tests failed at random.
 - `test_app.exe` prints nothing to a redirected stdout: use `-o file,txt`.

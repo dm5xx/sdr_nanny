@@ -310,6 +310,9 @@ func (s *Server) key(x *session) bool {
 	if !t.rig.PTT(true) {
 		return false
 	}
+	if t.mic == nil && x.txDax && s.txBy == nil && !s.cwMode() {
+		logf("[%s] sendet ohne Ton: kein Sende-Audio eingestellt (Einstellungen, Sende-Audio)", t.Name)
+	}
 	s.txBy, s.txT = x, t
 	s.tail++
 	return true

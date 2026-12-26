@@ -268,7 +268,7 @@ Package rig drives a transceiver that follows the transmit slice.
 
 ### rig/serial_windows.go
 - types: dcb, winPort, dtrLine, civWin, civLine
-- funcs: openSerial, openKey, openCIV
+- funcs: promptReads, openSerial, openKey, openCIV
 - winPort: Read, Write, Close
 - dtrLine: Set, Close
 - civWin: finish, Read, Write, Close, Line
@@ -418,11 +418,13 @@ Package update looks for a newer release on the web server, checks its signature
 - flex/pan_test.go
 - flex/remote_test.go
 - flex/server_test.go
+- flex/silent_test.go
 - flex/tune_test.go
 - flex/txmeter_test.go
 - rig/ftdx10_test.go
 - rig/icom_test.go
 - rig/scope_test.go
+- rig/serial_windows_test.go
 - rx888/rx888_test.go
 - sdrplay/api_windows_test.go
 - sdrplay/sdrplay_test.go

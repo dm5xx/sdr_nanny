@@ -45,6 +45,14 @@ func (p winPort) Write(b []byte) (int, error) {
 
 func (p winPort) Close() error { return syscall.CloseHandle(p.h) }
 
+// promptReads are COMMTIMEOUTS with which a read returns what is there at once and waits up to ms
+// for the first byte. Without the two MAXDWORDs it would wait the whole time for a full buffer:
+// 0.2 s for every CAT answer, and keying took longer than the second WSJT-X allows.
+func promptReads(ms uint32) [5]uint32 {
+	// ReadIntervalTimeout, ReadTotalTimeoutMultiplier, ReadTotalTimeoutConstant, write multiplier, write constant
+	return [5]uint32{^uint32(0), ^uint32(0), ms, 0, 1000}
+}
+
 // openSerial opens a raw 8N2 port whose reads give up after 0.2 s.
 // RTS is raised (the radio's CAT RTS setting expects it), DTR is dropped.
 func openSerial(name string, baud int) (io.ReadWriteCloser, error) {
@@ -69,9 +77,11 @@ func openSerial(name string, baud int) (io.ReadWriteCloser, error) {
 		syscall.CloseHandle(h)
 		return nil, fmt.Errorf("%s: %v", name, e)
 	}
-	// ReadIntervalTimeout, ReadTotalTimeoutMultiplier, ReadTotalTimeoutConstant, write multiplier, write constant
-	to := [5]uint32{0, 0, 200, 0, 1000}
-	setCommTimeouts.Call(uintptr(h), uintptr(unsafe.Pointer(&to)))
+	to := promptReads(200)
+	if r, _, e := setCommTimeouts.Call(uintptr(h), uintptr(unsafe.Pointer(&to))); r == 0 {
+		syscall.CloseHandle(h)
+		return nil, fmt.Errorf("%s: %v", name, e)
+	}
 	return winPort{h}, nil
 }
 
@@ -156,8 +166,7 @@ func openCIV(name string, baud int) (civPort, error) {
 		p.Close()
 		return nil, fmt.Errorf("%s: %v", name, e)
 	}
-	// Reads return what is there, or wait up to 0.1 s for the first byte.
-	to := [5]uint32{^uint32(0), ^uint32(0), 100, 0, 1000}
+	to := promptReads(100)
 	if r, _, e := setCommTimeouts.Call(uintptr(h), uintptr(unsafe.Pointer(&to))); r == 0 {
 		p.Close()
 		return nil, fmt.Errorf("%s: %v", name, e)

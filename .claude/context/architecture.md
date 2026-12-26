@@ -52,6 +52,7 @@ never touched. Tried again right before installing (engine `-version`, window `-
 - FTDX10 (`rig/ftdx10.go`): before `TX1`, frequency and mode are read back and must equal the last `Follow` (up to 0.6 s
   after a change of ours), else the press is refused with `Keyed(false)`. Split and clarifier are not checked. `TX0` is repeated while
   `TX;` still answers 1; a radio that does not start within 1 s is given up.
+  `settle` (150 ms) keeps `TX1`/`AC002` away from a new frequency and a new power away from `TX0`; keying has to stay well under 1 s (WSJT-X).
 - Rigs report `Keyed(false)` before `Changed`: the server drops dial changes while anything transmits, and a rig reports
   each change only once. Every accepted press ends in a `Keyed(false)`, even if the radio never
   transmitted, else `Server.txT` locks out the other radios.

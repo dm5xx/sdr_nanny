@@ -166,6 +166,10 @@ func (r *FTDX10) AntennaTuner(start bool) {
 // PR0 1 = off 2 = on, ML0 000 or 001.
 var yaesuControls = map[string]string{flex.MicLevel: "MG", flex.Proc: "PR0", flex.ProcLevel: "PL", flex.Monitor: "ML0", flex.MonLevel: "ML1"}
 
+// settle is what the radio gets for its relays and its power amplifier, whatever it answers:
+// after a new frequency before it transmits, after a transmission before its power is changed.
+const settle = 150 * time.Millisecond
+
 var errNoAnswer = errors.New("keine Antwort")
 
 func (r *FTDX10) tickControls(p io.ReadWriter) error {
@@ -440,7 +444,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		w := r.after.w
 		r.mu.Unlock()
 		if w != 0 && !r.Owed() { // never more power for a radio that may still transmit
-			time.Sleep(50 * time.Millisecond) // on receive first
+			time.Sleep(settle) // on receive first
 			fmt.Fprintf(p, "PC%03d;", min(max(w, 5), 100))
 		}
 	}()
@@ -472,7 +476,8 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	}
 	done := r.keyGen // the last request that keyed, was refused or taken back
 	r.mu.Unlock()
-	var hold time.Time // ignore the dial until then, our own change is on its way
+	var hold time.Time         // ignore the dial until then, our own change is on its way
+	var moved, ended time.Time // the last frequency written, the last end of a transmission
 	r.check(p)
 	var tuner time.Time // when the antenna tuner was started, zero if it is not working
 	stopped := false    // it was told to stop, the server waits for the end
@@ -483,6 +488,9 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		key, gen, w := r.key, r.keyGen, r.wantW
 		if r.Owed() && keyedAt.IsZero() && tuner.IsZero() {
 			w = 0 // later: no other power for a radio that should be on receive and is not
+		}
+		if time.Since(ended) < settle {
+			w = 0
 		}
 		if w != 0 {
 			r.watts, r.wantW = w, 0
@@ -564,6 +572,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				if _, err = ask(p, fmt.Sprintf("FA%09d", int64(hz)), false); err != nil {
 					return err
 				}
+				moved = time.Now()
 				hold = time.Now().Add(600 * time.Millisecond)
 			}
 			if !key && atu == 0 && n%3 == 0 {
@@ -572,6 +581,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				}
 			}
 			if atu == 1 && !key { // it transmits: only where the slice is
+				time.Sleep(time.Until(moved.Add(settle)))
 				ok, again, err := r.inPlace(p, hold, false)
 				if err != nil {
 					return err
@@ -596,6 +606,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				}
 			}
 			if key {
+				time.Sleep(time.Until(moved.Add(settle)))
 				ok, again, err := r.inPlace(p, hold, true)
 				if err != nil {
 					return err
@@ -670,17 +681,20 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		// then has to wait: reported once, it would never be reported again.
 		settled := time.Now().After(hold) && !now
 		first := !r.online
-		moved := !first && settled && r.wantHz == 0 && r.wantMode == "" &&
+		turned := !first && settled && r.wantHz == 0 && r.wantMode == "" &&
 			(f != r.hz || m != r.mode) && f > 0 && m != ""
 		edge := now != r.tx
 		r.online, r.tx = true, now
 		// Only what is reported counts as known, or it would never be reported.
-		if (first || moved) && f > 0 && m != "" {
+		if (first || turned) && f > 0 && m != "" {
 			r.hz, r.mode = f, m
 		}
 		r.mu.Unlock()
 		// The server waits for the end even if the radio never transmitted.
 		over := !now && (edge && tuner.IsZero() && !stopped || tuned || r.owed && keyedAt.IsZero())
+		if over {
+			ended = time.Now()
+		}
 		if over && txs == "0" {
 			r.owed = false
 		}
@@ -691,7 +705,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		if over && r.Keyed != nil {
 			r.Keyed(false)
 		}
-		if (moved || first) && r.Changed != nil && f > 0 && m != "" {
+		if (turned || first) && r.Changed != nil && f > 0 && m != "" {
 			r.Changed(f, m)
 		}
 		if edge && now && r.Keyed != nil {
