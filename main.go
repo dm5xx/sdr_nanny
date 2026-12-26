@@ -177,6 +177,7 @@ func define(fs *flag.FlagSet) *program {
 	sunTX := fs.Bool("sunsdr-tx", false, "Senden über den SunSDR2 PRO erlauben")
 	sunLimit := fs.Int("sunsdr-tx-limit", 180, "längste Sendedauer in Sekunden")
 	sunPower := fs.Int("sunsdr-power", 20, "Sendeleistung beim Start in Prozent der Höchstleistung")
+	sunPowerTrim := fs.Float64("sunsdr-power-trim", 0, "Korrektur der angezeigten Sendeleistung des SunSDR in dB")
 	sunDrive := fs.Int("sunsdr-drive", 100, "Aussteuerung des Senders (Drive) beim Start in Prozent")
 	sunMic := fs.Float64("sunsdr-audio-gain", 0, "Pegel des Sende-Audios in dB")
 	sunGain := fs.String("sunsdr-gain", "0", "Abschwächer/Vorverstärker des SunSDR in dB: -20, -10, 0 oder 10")
@@ -250,6 +251,9 @@ func define(fs *flag.FlagSet) *program {
 		}
 		if *sun != "" && !(math.Abs(*sunPPM) <= 200) {
 			return errors.New("sunsdr-ppm: höchstens 200 ppm")
+		}
+		if *sun != "" && !(math.Abs(*sunPowerTrim) <= 10) {
+			return errors.New("sunsdr-power-trim: höchstens 10 dB")
 		}
 		if *sunTX && *sun == "" {
 			return errors.New("sunsdr-tx braucht sunsdr = auto oder die IP-Adresse des Geräts")
@@ -414,7 +418,7 @@ func define(fs *flag.FlagSet) *program {
 			t := s.AddTRX("SUNSDR", *sunTX)
 			r := sunsdr.New(*sun)
 			r.Ctrl, r.Stream = *sunCtrl, *sunData
-			r.Antenna, r.TXAntenna, r.PPM = *sunAnt, *sunAnt, *sunPPM
+			r.Antenna, r.TXAntenna, r.PPM, r.PowerTrim = *sunAnt, *sunAnt, *sunPPM, *sunPowerTrim
 			r.Local, r.ExtRef, r.TX = *ip, *sunRef, *sunTX
 			r.TXLimit = time.Duration(min(max(*sunLimit, 5), 600)) * time.Second
 			r.Ready, r.Keyed = t.Ready, t.Keyed

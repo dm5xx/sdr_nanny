@@ -5,20 +5,21 @@ import (
 	"time"
 )
 
-// Transmit meters: AetherSDR shows forward power and microphone level only if the radio defines and sends them.
+// Transmit meters: AetherSDR shows forward power, SWR and microphone level only if the radio defines and sends them.
 
 const (
 	meterPower   = 1 // FWDPWR, dBm
 	meterMicPeak = 2 // dBFS
 	meterMic     = 3 // dBFS, average
+	meterSWR     = 4 // as a ratio
 
 	quiet = -100.0 // dBFS, no audio
 )
 
-// Wattmeter is a Rig that measures its output while transmitting. There is no
-// meter for SWR: no radio here reports one, and none is made up.
+// Wattmeter is a Rig that measures its output while transmitting. swr is
+// 0 while there is too little power to measure one; it is never made up.
 type Wattmeter interface {
-	Output() (watts float64, ok bool)
+	Output() (watts, swr float64, ok bool)
 }
 
 func (s *Server) hasWattmeter() bool {
@@ -36,6 +37,7 @@ func (x *session) defineTXMeters() {
 	}
 	if x.s.hasWattmeter() {
 		def(meterPower, "TX-", "FWDPWR", "dBm", "0.0", "50.0", "RF Power Forward")
+		def(meterSWR, "TX-", "SWR", "SWR", "1.0", "999.0", "RF SWR")
 	}
 	if x.s.hasMic() {
 		def(meterMicPeak, "COD-", "MICPEAK", "dBFS", "-150.0", "20.0", "Signal strength of MIC output peak")
@@ -51,8 +53,11 @@ func (x *session) txMeters() (m []meterVal) {
 			m = append(m, meterVal{meterPower, 0}) // 0 dBm is what a FlexRadio reports without a carrier
 		} else if s.txT != nil {
 			if w, ok := s.txT.rig.(Wattmeter); ok {
-				if p, ok := w.Output(); ok {
+				if p, swr, ok := w.Output(); ok {
 					m = append(m, meterVal{meterPower, max(0, 10*math.Log10(max(p, 1e-3)*1000))})
+					if swr >= 1 { // else nothing: the client then takes it as absent
+						m = append(m, meterVal{meterSWR, swr})
+					}
 				}
 			}
 		}

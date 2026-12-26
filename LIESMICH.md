@@ -108,7 +108,7 @@ Vor dem ersten Senden:
 - **Bandgrenzen selbst einhalten:** Weder das Gerät noch SDR-Nanny verhindert das Senden außerhalb der Amateurbänder.
 - RX888 und SDRplay müssen auch hier beim Senden sicher abgetrennt sein.
 
-Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W auf 160 m bis 17 W auf 10 m), `sunsdr-power` gilt nur beim Start. Auf der Karte des Senders in der Übersicht stehen nur Regler, die AetherSDR nicht hat: Drive (SunSDR) oder Audio-Pegel (FTDX10, Icom); das „i“ erklärt sie. „Zuordnung der Regler“ zeigt, was du in AetherSDR bedienst, was auf der Karte und was ohne Funktion ist. **TUNE** sendet höchstens 15 s einen Träger mit der Tune Power, **ATU** startet den Tuner in FTDX10 und Icom. Beides zuerst an der Dummy-Load versuchen. VOX ist mit Absicht aus. **Drive** ist die Aussteuerung: 100 % wie bei ExpertSDR, bei Digimodes unabhängig vom Pegel aus WSJT-X. Dadurch kommt jetzt deutlich mehr Leistung heraus als bis Fassung 3.4.4, also zuerst mit wenig Prozent an der Dummy-Load messen. Eine neue Frequenz gilt erst ab dem nächsten Tastendruck. Auf Empfang schaltet das Programm nach `sunsdr-tx-limit` Sekunden, wenn AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Meldet es „bestätigt das Ende der Sendung nicht“, sofort am Gerät nachsehen.
+Die Leistung stellst du in AetherSDR, in Prozent der Höchstleistung (etwa 6 W auf 160 m bis 17 W auf 10 m), `sunsdr-power` gilt nur beim Start. Zeigt ein Wattmeter andere Watt als AetherSDR, gleicht `sunsdr-power-trim` die Anzeige aus (in dB, 16,2 W statt 19 W sind `-0.7`). Auf der Karte des Senders in der Übersicht stehen nur Regler, die AetherSDR nicht hat: Drive (SunSDR) oder Audio-Pegel (FTDX10, Icom); das „i“ erklärt sie. „Zuordnung der Regler“ zeigt, was du in AetherSDR bedienst, was auf der Karte und was ohne Funktion ist. **TUNE** sendet höchstens 15 s einen Träger mit der Tune Power, **ATU** startet den Tuner in FTDX10 und Icom. Beides zuerst an der Dummy-Load versuchen. VOX ist mit Absicht aus. **Drive** ist die Aussteuerung: 100 % wie bei ExpertSDR, bei Digimodes unabhängig vom Pegel aus WSJT-X. Dadurch kommt jetzt deutlich mehr Leistung heraus als bis Fassung 3.4.4, also zuerst mit wenig Prozent an der Dummy-Load messen. Eine neue Frequenz gilt erst ab dem nächsten Tastendruck. Auf Empfang schaltet das Programm nach `sunsdr-tx-limit` Sekunden, wenn AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Meldet es „bestätigt das Ende der Sendung nicht“, sofort am Gerät nachsehen.
 
 ## Mit anderen Empfängern mischen
 
@@ -148,7 +148,7 @@ Die Seite „Weltkarte“ zeigt die öffentlichen KiwiSDR, Web-888 und OpenWebRX
 
 ## Was nicht geht
 
-- Die Sende-Messwerte (Leistung, SWR, ALC) und VOX.
+- Leistung und SWR in AetherSDR gibt es nur beim SunSDR, bei den anderen Geräten bitte am Gerät ablesen. ALC-Anzeige und VOX gibt es nicht.
 - **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.

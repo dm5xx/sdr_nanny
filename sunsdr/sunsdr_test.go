@@ -3,6 +3,7 @@ package sunsdr
 import (
 	"math"
 	"math/cmplx"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -65,6 +66,50 @@ func TestUpsampler(t *testing.T) {
 		}
 		if l := level(out, .25-f/Out) + 6.02; f != 0 && l > -75 {
 			t.Errorf("%.0f Hz: Spiegel %.1f dB", f, l)
+		}
+	}
+}
+
+// A signal far below one step of the 16 bits comes through beside noise, and the
+// noise of the rounding stays below that of a quiet band: -140 dBFS in 2.8 kHz.
+func TestUpsamplerKeepsWeakSignals(t *testing.T) {
+	const f, amp = 20e3, .02 // of a step: -124 dBFS
+	u, rng := dsp.NewRealUp(upNum, upDen), rand.New(rand.NewPCG(1, 2))
+	var out []complex128
+	n := 0
+	for range 800 {
+		i, q := make([]float32, 200), make([]float32, 200)
+		for k := range i {
+			s, c := math.Sincos(2 * math.Pi * f / RXRate * float64(n))
+			i[k], q[k] = float32(amp*c+.05*rng.NormFloat64()), float32(amp*s+.05*rng.NormFloat64())
+			n++
+		}
+		for _, v := range u.Run(i, q) {
+			out = append(out, complex(float64(v)/32768, 0))
+		}
+	}
+	want := 20 * math.Log10(amp/32768)
+	if l := level(out, .25+f/Out) + 6.02; math.Abs(l-want) > 1.5 {
+		t.Errorf("%.1f dBFS statt %.1f", l, want)
+	}
+	for _, d := range []float64{-120e3, -60e3, 40e3, 120e3} {
+		if l := level(out, .25+d/Out) + 6.02; l > want-12 {
+			t.Errorf("Rauschen bei %.0f Hz: %.1f dBFS", d, l)
+		}
+	}
+}
+
+func TestUpsamplerRecovers(t *testing.T) {
+	u := dsp.NewRealUp(upNum, upDen)
+	i, q := make([]float32, 200), make([]float32, 200)
+	i[50], i[90], q[130] = float32(math.NaN()), float32(math.Inf(1)), 1e12
+	u.Run(i, q)
+	clear(i)
+	clear(q)
+	u.Run(i, q)
+	for _, v := range u.Run(i, q) {
+		if v < -4 || v > 4 {
+			t.Fatalf("%d nach einem ungültigen Wert", v)
 		}
 	}
 }

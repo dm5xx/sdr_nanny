@@ -7,7 +7,9 @@ const upTaps = 16
 // RealUp turns the narrow complex stream of a tuner into the real one the
 // receivers work on, num/den times as fast, with the tuned frequency at a
 // quarter of the new rate. Its images fall outside the band the tuner delivers,
-// where nobody listens; it only has to be flat inside.
+// where nobody listens; it only has to be flat inside. The error of rounding to
+// 16 bits is pushed out of that band, too, so that signals far below one step
+// survive and a tuner of 24 bits needs no gain control in front.
 type RealUp struct {
 	num, den int
 	taps     [][upTaps]float32
@@ -15,6 +17,7 @@ type RealUp struct {
 	phase    int
 	quad     int
 	out      []int16
+	err      [4]float32 // of the last roundings, the latest first
 }
 
 func NewRealUp(num, den int) *RealUp {
@@ -70,7 +73,14 @@ func (u *RealUp) Run(i, q []float32) []int16 {
 			v = -v
 		}
 		u.quad = (u.quad + 1) & 3
-		out = append(out, int16(min(max(v+copysign(.5, v), -32768), 32767)))
+		// Noise shaping 1 + 2z^-2 + z^-4: a double zero at a quarter of the rate.
+		if !(v > -1e6 && v < 1e6) { // also NaN, which would stay in the feedback for ever
+			v, u.err = 0, [4]float32{}
+		}
+		v += 2*u.err[1] + u.err[3]
+		y := float32(int32(v + copysign(.5, v)))
+		u.err = [4]float32{y - v, u.err[0], u.err[1], u.err[2]}
+		out = append(out, int16(min(max(y, -32768), 32767)))
 		if u.phase += u.den; u.phase >= u.num {
 			u.phase -= u.num
 			n++

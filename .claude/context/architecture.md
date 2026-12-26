@@ -60,11 +60,13 @@ and Einstellungen all change `SettingsPage` (`put`) and share its footer. The ma
 - Scope lines (`27 00`) stream in between CAT answers: `civBus.frame` takes them out, `drain` cannot wait for silence, and
   the session reads (`pump`) instead of sleeping. The scope output is switched off only after receive is confirmed.
 - `TRX.Keyed(false)` also calls `PTT(false)`: a press that crossed the report would transmit with nobody in charge.
-- Transmit meters (`flex/txmeter.go`): AetherSDR shows only what is defined as a meter. Audio level for every TRX with `mic`, forward power for
-  a `Wattmeter` (SunSDR: estimated from one point; 53-57 seen at 20 %, 2026-12-26, so the number goes with byte 0x17). AetherSDR draws it on a fixed 0-120 W scale for a Flex: 4 W look like nothing, never an invented SWR.
+- Transmit meters (`flex/txmeter.go`): AetherSDR shows only what is defined as a meter. Audio level for every TRX with `mic`, forward power and SWR for
+  a `Wattmeter` (SunSDR: both are floats in status packet 0x1F, `parseMeter`; offset 8, used for the power until 2026-12-26, is the reflected voltage). AetherSDR draws it on a fixed 0-120 W scale for a Flex: 4 W look like nothing, never an invented SWR.
 - Own signal in the panadapter (`flex/pan.go` `SelfView`, `dsp/ownspec.go`): the SunSDR sends no samples while keyed, so pans on its own receiver show
   the spectrum of the samples handed to it, full scale 10 dB below the top of the pan (relative, not dBm). Display only: audio, S-meter and DAX stay silent.
   AetherSDR makes its waterfall rows from it if `show_tx_in_waterfall=1` (`Server.hideTx`, on at start). `OwnSpec.Write` must never wait for a renderer: the transmit loop has 5 ms a packet.
+- SunSDR receive packets pass `sunsdr/reorder.go`: a VPN swaps some (4 a second, none lost, 2026-12-26), which crackled when they were taken for lost.
+- No gain control between a tuner's 24 bits and the 16 of the DSP: `dsp.RealUp` shapes the rounding noise out of the band. The former stepping (10 steps in 90 s on 40 m) clicked, because the level is corrected only every 200 ms.
 - SunSDR transmit level: the samples go out at full scale like ExpertSDR's, power is only the radio's byte 0x17, `Drive` scales the samples.
   Audio from DAX (`Digital`) is levelled in `modulator.leveller`, because AetherSDR halves what WSJT-X sends (`TciTxGain` 0.5).
 - Controls (`flex/mapping.go`): what AetherSDR has a control for is worked only there (user decision 2026-12-26); the card in the window

@@ -101,6 +101,7 @@ func Groups() []Group {
 			{Key: "sunsdr-tx", Label: "Senden erlauben", Kind: Switch, Transmit: true, Help: "Noch nie an einem echten Gerät erprobt. Endstufe abstecken."},
 			{Key: "sunsdr-tx-limit", Label: "Längste Sendedauer", Unit: "s", Help: "5 bis 600. Danach schaltet das Programm auf Empfang."},
 			{Key: "sunsdr-power", Label: "Sendeleistung beim Start", Unit: "%", Help: "Einstellung der Endstufe. Danach regelt sie AetherSDR oder die Übersicht."},
+			{Key: "sunsdr-power-trim", Label: "Korrektur der Leistungsanzeige", Unit: "dB", Help: "Ändert nur die angezeigten Watt, nicht die Sendeleistung. Zeigt ein Wattmeter 16,2 W und AetherSDR 19 W, sind das -0.7."},
 			{Key: "sunsdr-drive", Label: "Drive beim Start", Unit: "%", Help: "Aussteuerung des Signals. 100 % wie ExpertSDR; bei Digimodes unabhängig vom Pegel aus WSJT-X und AetherSDR."},
 			{Key: "sunsdr-audio-gain", Label: "Pegel des Mikrofons", Unit: "dB", Help: "Bei Digimodes ohne Wirkung, dort gilt nur Drive."},
 		}},

@@ -319,7 +319,7 @@ func (r *Source) calDB() float64 { return math.Float64frombits(r.cal.Load()) }
 func (r *Source) EnableAutoGain() { r.s.mu.Lock(); r.autoGain = true; r.s.mu.Unlock() }
 
 // StartGain is where the automatic begins.
-func (r *Source) StartGain() float64 { return max(10, r.autoMax/2) }
+func (r *Source) StartGain() float64 { return min(max(10, r.autoMax/2), r.autoMax) }
 
 // UserGain is the web page's gain control; nil switches the automatic on.
 func (r *Source) UserGain(db *float64) {

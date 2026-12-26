@@ -54,7 +54,7 @@ s = Sun(); r = s
 print("1. Freigabe")
 q = subprocess.run([BIN, "-ip", HOST, "-sunsdr-tx", "-web", "", "-sim"], stderr=subprocess.PIPE, text=True, timeout=10)
 check(q.returncode != 0 and "sunsdr-tx braucht sunsdr" in q.stderr, "sunsdr-tx ohne sunsdr wird abgelehnt")
-p, lines = start("-sunsdr-tx", "-sunsdr-tx-limit", "5", "-sunsdr-power", "25", "-sunsdr-drive", "50")
+p, lines = start("-sunsdr-tx", "-sunsdr-tx-limit", "5", "-sunsdr-power", "25", "-sunsdr-drive", "50", "-sunsdr-power-trim", "-0.7")
 a = client(); S = f"slice {a.sid}"
 check("model=FLEX-6700," in a.info and "num_tx=1" in a.info, "meldet sich als Sender")
 check(a.obj[S].get("txant") == "SUNSDR" and lock(a) == "READY", "Sendeantenne SUNSDR, Interlock READY")
@@ -66,8 +66,8 @@ check(lock(a) == "TRANSMITTING", "Interlock TRANSMITTING")
 f = struct.pack("<Q", 142000000); o = ops(n); m = [i for i, x in enumerate(o) if x[0] == 6][0]; o = o[m-4:m+1]
 check([x[0] for x in o] == [9, 8, 0x20, 0x17, 6] and o[0][1] == o[1][1] == f and o[2][1][0] == 0 and struct.unpack("<I", o[3][1])[0] == 128 and o[4][1][0] == 1,
       "Einschalten: Frequenz, Signalweg, Leistung (25 % = 128), Senden")
-check(a.meters[1]["nam"] == "FWDPWR" and a.meters[2]["nam"] == "MICPEAK" and not any(m.get("nam") == "SWR" for m in a.meters.values()), "Leistung und Tonpegel definiert, kein erfundenes SWR")
-dax(a, 1000, 1.6); check(abs(a.mv[1] - 43) < .1 and abs(a.mv[2] + 6) < .5, f"beim Senden: {a.mv[1]:.1f} dBm, Ton {a.mv[2]:.1f} dBFS"); pan(a); n = len(s.log); check(unkey(a), "xmit 0 schaltet auf Empfang"); t = time.time(); time.sleep(.5)
+check(a.meters[1]["nam"] == "FWDPWR" and a.meters[2]["nam"] == "MICPEAK" and a.meters[4]["nam"] == a.meters[4]["unit"] == "SWR" and a.meters[4]["src"].startswith("TX"), "Leistung, SWR und Tonpegel definiert"); check(4 not in a.mv, "vor dem Senden kein SWR")
+dax(a, 1000, 1.6); check(abs(a.mv[1] - 42.3) < .1 and abs(a.mv[2] + 6) < .5, f"beim Senden: {a.mv[1]:.1f} dBm, Ton {a.mv[2]:.1f} dBFS"); check(a.mv.get(4) == 1.5, f"SWR des Geräts: {a.mv.get(4)}"); pan(a); n = len(s.log); check(unkey(a), "xmit 0 schaltet auf Empfang"); t = time.time(); time.sleep(.5)
 o = ops(n); check([x[0] for x in o[:3]] == [6, 6, 0x20] and o[0][1][0] == 0 and o[2][1][0] == 1, "Ausschalten: Empfang, dann Signalweg zurück")
 check(lock(a) == "READY" and s.iq[-1][0] < t + .05, "danach keine Sendepakete mehr"); check(a.mv[1] == 0 and a.mv[2] == -100, "Anzeigen danach auf Null")
 pk = [x for x in s.iq if x[1]]; at = np.array([x[0] for x in pk]); sq = [struct.unpack("<H", x[2][6:8])[0] for x in pk]

@@ -69,7 +69,7 @@ func TestCheckConfig(t *testing.T) {
 		"": "", "rx888-gain = auto": "", "rx888 = true\nrx888-gain = laut": "Verstärkung", "sdrplay-gain =": "", "no-browser = true": "", "rx888 = false": "",
 		"rx888 = ja": "true oder false", "kiwi = A@b.example, A@c.example": "schon vergeben", "kiwi = RX888@b.example": "schon vergeben", "ftdx10-on = true": "CAT-Schnittstelle",
 		"ftdx10-on = false\nftdx10-tx = true": "", "ic7300-on = true": "CI-V-Schnittstelle", "sdrplay-on = true": "", "airspyhf = true\nairspyhf-serial = quer": "Seriennummer", "discovery = true": "",
-		"sunsdr = auto\nsunsdr-port = 50002": "verschiedene Ports", "sunsdr = auto\nsunsdr-ant = 3": "1 oder 2", "sunsdr = auto\nsunsdr-ppm = 1000": "200 ppm", "sunsdr = auto\nsunsdr-data-port = 70000": "verschiedene Ports", "sunsdr = auto\nsunsdr-port = 51001\nsunsdr-data-port = 51002": "",
+		"sunsdr = auto\nsunsdr-port = 50002": "verschiedene Ports", "sunsdr = auto\nsunsdr-ant = 3": "1 oder 2", "sunsdr = auto\nsunsdr-ppm = 1000": "200 ppm", "sunsdr = auto\nsunsdr-power-trim = -16": "10 dB", "sunsdr = auto\nsunsdr-data-port = 70000": "verschiedene Ports", "sunsdr = auto\nsunsdr-port = 51001\nsunsdr-data-port = 51002": "",
 		"ftdx10-tx = true": "ftdx10 = COM", "sunsdr-tx = true": "sunsdr = auto", "quatsch = 1": "unbekannte Einstellung",
 		"ic7300 = COM7\nic7300-addr = zz": "CI-V-Adresse", "slices = viele": "Zeile 1",
 	} {

@@ -358,16 +358,19 @@ Package sound plays the transmit audio into the transceiver's USB sound card.
 - modulator: write, reset, trim, setMode, key, setDrive, setLevel, start, design, leveller, block, limited, packet, cwPacket
 
 ### sunsdr/radio.go
-- types: Radio, leveller, link, beat
-- funcs: New, front, driveByte
+- types: Radio, reading, link, beat
+- funcs: New, front, parseMeter, driveByte
 - Radio: say, kick, State, Inputs, Input, SetInput, SetCenter, Window, GainRange, AutoMax, FullScaleDBm, NetGain, SetGain, Follow, PTT, Key, Online, Dial, Power, SetPower, Drive, SetDrive, Controls, SetControl, Effect, Digital, Hints, Output, report, output, Transmitted, Write, Reset, Run, find, session, unkey, sum, settle, receive, transmit
-- leveller: see
 - link: do, tune
 
 ### sunsdr/record.go
 - types: recorder
 - funcs: newRecorder, wav
 - recorder: start, in, out, sent, save
+
+### sunsdr/reorder.go
+- types: reorder
+- reorder: put, step, drop
 
 ### sunsdr/sock_other.go
 - funcs: listen
@@ -410,4 +413,5 @@ Package sunsdr drives a SunSDR2 PRO directly over the network, without ExpertSDR
 - sunsdr/link_test.go
 - sunsdr/live_test.go
 - sunsdr/output_test.go
+- sunsdr/reorder_test.go
 - sunsdr/sunsdr_test.go

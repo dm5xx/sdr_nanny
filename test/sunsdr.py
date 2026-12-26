@@ -17,7 +17,7 @@ class Sun:
         s.c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.c.bind((ME, ctrl))
         s.d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.d.bind((ME, data)); s.d.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
         s.log = []; s.on = False; s.f = 0; s.att = 0x82; s.ant = 0; s.alive = 0; s.hush = 0; s.sent = 0; s.mox = 0; s.txiq = 0; s.wrongport = 0; s.dead = False; s.keyed = False; s.mute = set(); s.odd = set(); s.lag = 0; s.skip = {}; s.when = []; s.iq = []; s.told = 0; s.fwd = 128
-        s.lose = 0; s.beats = 0
+        s.lose = 0; s.beats = 0; s.swap = 0; s.kept = None
         for t in (s.ctl, s.rx, s.tx, s.beat): threading.Thread(target=t, daemon=True).start()
     def ctl(s):
         while True:
@@ -59,7 +59,7 @@ class Sun:
         seq = 0; n = 0; t = time.time(); rng = np.random.default_rng(1); N = 200 * 32
         while True:
             t += N / RATE; time.sleep(max(0, t - time.time()))
-            if s.keyed and s.on and not s.dead and time.time() - s.told > .1: s.told = time.time(); s.d.sendto(b"\x01\xff\x00\x1f" + bytes(4) + struct.pack("<H", s.fwd) + bytes(4) + struct.pack("<HHf", 0xFFFF, 136, 41) + bytes(12), (HOST, s.data))
+            if s.keyed and s.on and not s.dead and time.time() - s.told > .1: s.told = time.time(); s.d.sendto(b"\x01\xff\x00\x1f" + bytes(2) + struct.pack("<HHHHHHffff", 2500, 500, 0, 4095, 0xFFFF, 136, 41, 20, 1.5, 20), (HOST, s.data))
             if not s.on or s.dead or s.keyed or time.time() - s.alive > 2: s.alive = min(s.alive, time.time()); n += N; continue
             k = np.arange(n, n + N) / RATE; n += N; att = {0x80: -20, 0x81: -10, 0x82: 0, 0x83: 10}[s.att]
             z = (rng.normal(size=N) + 1j * rng.normal(size=N)) * 10 ** ((-120 - 19 + att) / 20) * np.sqrt(RATE / 2800 / 2)
@@ -69,7 +69,10 @@ class Sun:
             v = np.empty((N, 2), "<i4"); v[:, 0] = np.rint(z.real * 8388607); v[:, 1] = np.rint(z.imag * 8388607)
             p = v.view(np.uint8).reshape(N, 2, 4)[:, :, :3].reshape(-1, 1200)
             for r in p:
-                s.d.sendto(b"\x01\xff\xfe\xff\xb0\x04" + struct.pack("<H", seq & 0xffff) + b"\x01\x00" + r.tobytes(), (HOST, s.data)); seq += 1; s.sent += 1
+                k = b"\x01\xff\xfe\xff\xb0\x04" + struct.pack("<H", seq & 0xffff) + b"\x01\x00" + r.tobytes(); seq += 1; s.sent += 1
+                if s.swap and seq % s.swap == 0 and s.kept is None: s.kept = (seq + 2, k); continue   # overtaken by three others, as in a VPN
+                s.d.sendto(k, (HOST, s.data))
+                if s.kept and seq > s.kept[0]: s.d.sendto(s.kept[1], (HOST, s.data)); s.kept = None
             if n % (N * 25) == 0: s.d.sendto(b"\x01\xff\x00\x1f" + bytes(10) + struct.pack("<HHf", 110, 136, 41) + bytes(12), (HOST, s.data))
 
 # sunsdr_tx.py uses everything above this line
@@ -95,6 +98,8 @@ a.cmd(f"display pan set {pid} rxant=SUNSDR-2"); time.sleep(.6); back = look(50.3
 a.cmd(f"slice tune {sid} 14.073000"); st = int(a.cmd("stream create type=remote_audio_rx compression=none")[1], 16); time.sleep(2); a.clear(); time.sleep(3)
 x = np.array(a.audio[st][::2]); f = np.abs(np.fft.rfft(x * np.hanning(len(x)))); k = f.argmax() * 24000 / len(x); q = np.abs(x[:len(x)//240*240]).reshape(-1, 240).max(1)
 check(abs(len(x) / 72000 - 1) < .05 and abs(k - 1000) < 2 and q.min() > .02, f"USB-Ton {k:.0f} Hz, {len(x)/3:.0f} Werte/s, ohne Aussetzer")
+s.swap = 100; time.sleep(1); a.clear(); time.sleep(3); s.swap = 0; x = np.array(a.audio[st][::2]); f = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2; k = f.argmax(); w = 60 * len(x) // 24000; near = f[k-w:k+w].sum(); d = 10 * np.log10(near / (f.sum() - near))
+check(d > 25, f"vertauschte Pakete stören den Ton nicht: {d:.0f} dB Abstand")
 a.cmd(f"display pan set {pid} center=14.15 bandwidth=.2"); time.sleep(1); check(abs(s.f - 14.15e6) < 1 or abs(s.f - 14.073e6) < 125e3, f"Fenster folgt dem Panadapter und behält den Slice (Mitte {s.f/1e6:.3f} MHz)")
 a.cmd(f"display pan set {pid} rfgain=-15"); time.sleep(9); check(s.att == 0x81, "Abschwächer -10 dB geschaltet"); db, *_ = look(14.08); check(abs(db + 73) < 1.5, f"Pegel bleibt richtig: {db:.1f} dBm")
 h, n = s.hush, s.sent; time.sleep(2); check(abs((s.hush - h) / (s.sent - n) - 1) < .05, f"jedes Paket beantwortet: {s.hush - h} von {s.sent - n}")

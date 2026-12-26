@@ -112,7 +112,7 @@ func (t *TRX) mappings() (l []MappingInfo) {
 	add("Mic Boost, Bias, ACC", false, "Schalter der Mikrofonbuchse eines Flex")
 	add("TX-Equalizer", false, "bitte am Gerät einstellen, falls vorhanden")
 	if _, ok := t.rig.(Wattmeter); ok {
-		add("Leistungsanzeige", true, "Messwert des Geräts, in Watt nur geschätzt; das SWR meldet es nicht")
+		add("SWR- und Leistungsanzeige", true, "Messwerte des Geräts")
 	} else {
 		add("SWR- und Leistungsanzeige", false, "bitte am Gerät ablesen")
 	}

@@ -8,11 +8,11 @@ import (
 
 type wattRig struct {
 	tuneRig
-	w  float64
-	ok bool
+	w, swr float64
+	ok     bool
 }
 
-func (r *wattRig) Output() (float64, bool) { return r.w, r.ok }
+func (r *wattRig) Output() (float64, float64, bool) { return r.w, r.swr, r.ok }
 
 func meterOf(m []meterVal, id int) float64 {
 	for _, v := range m {
@@ -42,7 +42,14 @@ func TestTransmitMeters(t *testing.T) {
 	if v := meterOf(x.txMeters(), meterPower); math.Abs(v-43.01) > .01 {
 		t.Fatalf("20 W: %v dBm", v)
 	}
-	r.w = 0
+	if v := meterOf(x.txMeters(), meterSWR); !math.IsNaN(v) {
+		t.Fatalf("SWR without a measurement: %v", v)
+	}
+	r.swr = 1.5
+	if v := meterOf(x.txMeters(), meterSWR); v != 1.5 {
+		t.Fatalf("SWR %v", v)
+	}
+	r.w, r.swr = 0, 0
 	if v := meterOf(x.txMeters(), meterPower); v != 0 {
 		t.Fatalf("no power: %v dBm", v)
 	}
@@ -61,6 +68,9 @@ func TestTransmitMeters(t *testing.T) {
 	trx.mic.level.add(a, time.Now()) // the end of a transmission that no meter has read
 	s.txOn.Store(false)
 	s.txBy, s.txT = nil, nil
+	if v := meterOf(x.txMeters(), meterSWR); !math.IsNaN(v) {
+		t.Fatalf("SWR while receiving: %v", v)
+	}
 	if !s.key(x) {
 		t.Fatal("not keyed")
 	}

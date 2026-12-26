@@ -38,6 +38,7 @@ type Radio struct {
 	PPM          float64 // error of the radio's clock, positive: too fast
 	TX           bool    // transmitting is allowed
 	TXLimit      time.Duration
+	PowerTrim    float64       // dB, corrects the watts shown, not the power
 	Ready        func()        // the radio is there
 	Keyed        func(on bool) // it went to transmit or back
 
@@ -56,17 +57,15 @@ type Radio struct {
 	wake    chan struct{}
 
 	att   atomic.Int64 // front end in effect, dB
-	shift atomic.Int64 // leveller in effect
 	tx    atomic.Bool
-	pkts  atomic.Int64 // packets of this transmission
-	loud  atomic.Int64 // its largest sample, in 1/1000 of full scale
-	rec   *recorder    // nil unless asked for
-	fwd   atomic.Int64 // highest output meanwhile as the radio reports it, no unit (about 130 at 20 W on 40 m); -1 before the first report
-	now   atomic.Int64 // the latest such report, -1 before the first
-	nowAt atomic.Int64 // when it came, unix ms
-	hot   atomic.Bool  // told to transmit and the end not confirmed yet; outlives a session
-	seen  atomic.Bool  // this session has got samples: the right radio, and the data port works
-	lastK atomic.Int64 // when the last sample packet arrived, unix ms
+	pkts  atomic.Int64            // packets of this transmission
+	loud  atomic.Int64            // its largest sample, in 1/1000 of full scale
+	rec   *recorder               // nil unless asked for
+	meter atomic.Pointer[reading] // the latest report of this transmission, nil before the first
+	most  atomic.Pointer[reading] // the highest power and the highest SWR of this transmission
+	hot   atomic.Bool             // told to transmit and the end not confirmed yet; outlives a session
+	seen  atomic.Bool             // this session has got samples: the right radio, and the data port works
+	lastK atomic.Int64            // when the last sample packet arrived, unix ms
 	mod   *modulator
 	beats chan beat // the radio's clock while transmitting
 	own   *dsp.OwnSpec
@@ -120,16 +119,15 @@ func (r *Radio) SetCenter(hz float64) { r.mu.Lock(); r.center = hz; r.mu.Unlock(
 // Window: usable to 125 kHz on either side, shown to 150 kHz, no blemish in the middle.
 func (r *Radio) Window() (use, show, off, least float64) { return 125e3, 150e3, 0, 150e3 }
 
-// The gain slider works the radio's attenuator and preamplifier. The step from
-// the radio's 24 bits to our 16 is levelled separately, see leveller.
+// The gain slider works the radio's attenuator and preamplifier. The radio's 24 bits
+// go into our 16 without any gain control: steps of it were heard as clicks
+// (2026-12-26); dsp.RealUp keeps what is below one step.
 func (r *Radio) GainRange() (int, int) { return -20, 10 }
 func (r *Radio) AutoMax() int          { return 0 }
 
 // FullScaleDBm is the reference ArtemisSDR uses for the DX; not calibrated here.
 func (r *Radio) FullScaleDBm() float64 { return 19 }
-func (r *Radio) NetGain() float64 {
-	return float64(r.att.Load()) + float64(r.shift.Load())*20*math.Log10(2)
-}
+func (r *Radio) NetGain() float64      { return float64(r.att.Load()) }
 
 func (r *Radio) SetGain(db float64) error {
 	r.mu.Lock()
@@ -150,29 +148,6 @@ func front(gain int) (int, uint32) {
 		return 0, 0x82
 	}
 	return 10, 0x83
-}
-
-// leveller fits the 24-bit samples into 16 bits in steps of 6 dB: down at once,
-// up after three seconds of room to spare.
-type leveller struct {
-	shift int // 0..12: samples are multiplied by 2^shift/256
-	quiet int
-	top   float32
-}
-
-func (l *leveller) see(peak float32) {
-	for l.shift > 0 && peak*float32(int(1)<<l.shift)/256 > 23000 {
-		l.shift--
-		l.quiet, l.top = 0, 0
-	}
-	l.top = max(l.top, peak)
-	if l.quiet++; l.quiet < 3*312500/pktSamples {
-		return
-	}
-	if l.shift < 12 && l.top*float32(int(1)<<l.shift)/256 < 8000 {
-		l.shift++
-	}
-	l.quiet, l.top = 0, 0
 }
 
 // ---- as a transmitter ----
@@ -268,26 +243,61 @@ func (r *Radio) Digital(on bool) { r.mod.setLevel(on) }
 
 func (r *Radio) Hints() []string { return nil }
 
-// Output is an estimate: the radio reports a number without a unit. The only known
-// point is about 128 at 20 W on 40 m (ExpertSDR3, 2026-12-25); that it goes with the voltage,
-// so the power with its square, is assumed and not measured.
-func (r *Radio) Output() (watts float64, ok bool) { return r.output(time.Now()) }
+// Output is what the radio measures itself while transmitting.
+func (r *Radio) Output() (watts, swr float64, ok bool) { return r.output(time.Now()) }
 
-// stale is generous: how often the radio reports while transmitting is not measured.
-const stale = 3 * time.Second
+const (
+	statusSize = 34              // of a status packet with power and SWR
+	stale      = 3 * time.Second // the radio reports every 21 ms; a VPN may stall
+	swrFloor   = .1              // W, below it the ratio is noise
+	swrMax     = 99.0
+)
 
-func (r *Radio) report(n int64, at time.Time) { r.nowAt.Store(at.UnixMilli()); r.now.Store(n) }
+type reading struct {
+	watts, swr float64 // swr 0: too little power to measure
+	at         time.Time
+}
 
-func (r *Radio) output(at time.Time) (watts float64, ok bool) {
-	n := r.now.Load()
-	if !r.tx.Load() || n < 0 {
-		return 0, false
+// parseMeter reads the transmit part of a status packet (ExpertSDR3 recorded on a PRO
+// at 20 W, 2026-12-25): forward and reflected voltage as raw numbers at 6 and 8, SWR at 26
+// and forward watts at 30 as floats. The SWR equals (6+8)/(6-8). The watts at 22 lag behind.
+func parseMeter(b []byte, at time.Time) *reading {
+	if len(b) < statusSize {
+		return nil
 	}
-	if at.UnixMilli()-r.nowAt.Load() > stale.Milliseconds() {
-		return 0, true // the stream has broken off: do not go on showing power
+	f := func(i int) float64 { return float64(math.Float32frombits(binary.LittleEndian.Uint32(b[i:]))) }
+	m := &reading{watts: f(30), swr: f(26), at: at}
+	if !(m.watts >= 0 && m.watts < 1000) { // also NaN
+		return nil
 	}
-	v := float64(n) / 128
-	return 20 * v * v, true
+	fwd, back := binary.LittleEndian.Uint16(b[6:]), binary.LittleEndian.Uint16(b[8:])
+	switch {
+	case m.watts < swrFloor:
+		m.swr = 0
+	case back >= fwd || !(m.swr >= 1 && m.swr < swrMax): // everything comes back; never show that as a good match
+		m.swr = swrMax
+	}
+	return m
+}
+
+func (r *Radio) report(m *reading) {
+	r.meter.Store(m)
+	top := *m
+	if o := r.most.Load(); o != nil {
+		top.watts, top.swr = max(top.watts, o.watts), max(top.swr, o.swr)
+	}
+	r.most.Store(&top)
+}
+
+func (r *Radio) output(at time.Time) (watts, swr float64, ok bool) {
+	m := r.meter.Load()
+	if !r.tx.Load() || m == nil {
+		return 0, 0, false
+	}
+	if at.Sub(m.at) > stale {
+		return 0, 0, true // the stream has broken off: do not go on showing power
+	}
+	return m.watts, m.swr, true
 }
 
 // Transmitted is the spectrum of what is handed to the output stage, not of what
@@ -572,12 +582,12 @@ func (r *Radio) session(sink func([]int16), onState func(bool), stop <-chan stru
 			r.began = time.Now()
 			r.onAir.Store(math.Float64bits(wf))
 			r.own.Reset()
+			r.meter.Store(nil) // before tx, else receive could mix in the last transmission
+			r.most.Store(nil)
 			r.tx.Store(true) // from here on the radio may be transmitting
 			r.mod.start()
 			r.pkts.Store(0)
 			r.loud.Store(0)
-			r.fwd.Store(-1)
-			r.now.Store(-1)
 			for len(r.beats) > 0 { // left from the last transmission
 				<-r.beats
 			}
@@ -676,8 +686,11 @@ func (r *Radio) unkey(l *link) bool {
 // sum tells what went to the radio: its own reading shows whether it made any power.
 func (r *Radio) sum(d time.Duration) {
 	out := "keine Leistungsmessung vom Gerät"
-	if f := r.fwd.Load(); f >= 0 {
-		out = fmt.Sprintf("Leistungsanzeige des Geräts %d", f)
+	if m := r.most.Load(); m != nil {
+		out = fmt.Sprintf("gemessen höchstens %.1f W, SWR höchstens %.2f", m.watts, m.swr)
+		if m.swr == 0 {
+			out = "Leistung unter der Messgrenze des Geräts" // its own watts stay 0 up to about 1 W
+		}
 	}
 	r.mu.Lock()
 	power, level, socket := r.power, r.drive, r.TXAntenna
@@ -707,9 +720,21 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 	hush := make([]byte, pktSize)
 	i, q := make([]float32, pktSamples), make([]float32, pktSamples)
 	seq := uint16(0)
-	var last uint16
-	first := true
-	lv := leveller{shift: 5}
+	hand := func(p []byte) {
+		if p == nil { // a lost packet is replaced by silence to keep the time
+			clear(i)
+			clear(q)
+			feed(i, q)
+			return
+		}
+		p = p[pktHeader:]
+		for x := range i {
+			i[x], q[x] = i24(p[6*x:])/256, i24(p[6*x+3:])/256 // measured on a PRO: the other way round the spectrum is mirrored
+		}
+		feed(i, q)
+	}
+	var order reorder
+	told, toldAt := 0, time.Now()
 	for {
 		l.data.SetReadDeadline(time.Now().Add(time.Second))
 		n, from, err := l.data.ReadFromUDP(b)
@@ -728,12 +753,13 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 		if !from.IP.Equal(l.dto.IP) || n < 22 || b[0] != magicPRO || b[1] != 0xFF {
 			continue
 		}
-		if b[2] == 0 && b[3] == 0x1F { // supply voltage, current, temperature
+		if b[2] == 0 && b[3] == 0x1F { // supply voltage, current, temperature, output, SWR
 			v, a := float64(binary.LittleEndian.Uint16(b[16:]))/10, max(0, float64(int16(binary.LittleEndian.Uint16(b[14:])))/100) // -0.01 A seen while receiving
 			if r.tx.Load() {
-				p := int64(binary.LittleEndian.Uint16(b[8:]))
-				r.report(p, time.Now())
-				r.fwd.Store(max(r.fwd.Load(), p))
+				if m := parseMeter(b[:n], time.Now()); m != nil {
+					m.watts *= math.Pow(10, r.PowerTrim/10)
+					r.report(m)
+				}
 			}
 			c := math.Float32frombits(binary.LittleEndian.Uint32(b[18:]))
 			s := fmt.Sprintf("SunSDR2 PRO verbunden (%s), %.1f V, %.1f A, %.0f °C", l.dto.IP, v, a, c)
@@ -757,35 +783,19 @@ func (r *Radio) receive(l *link, feed func(i, q []float32), quit chan struct{}, 
 		r.lastK.Store(time.Now().UnixMilli())
 		r.seen.Store(true)
 		if r.tx.Load() {
+			order.drop()
 			continue // the transmit loop keeps the time now
 		}
 		iqHeader(hush, iqRX, seq)
 		seq++
 		l.data.WriteToUDP(hush, l.dto)
-		// A few lost packets are replaced by silence to keep the time.
-		s := binary.LittleEndian.Uint16(b[6:])
-		if gap := s - last - 1; !first && gap > 0 && gap < 200 {
-			clear(i)
-			clear(q)
-			for range gap {
-				feed(i, q)
+		order.put(binary.LittleEndian.Uint16(b[6:]), b[:n], hand)
+		if d := time.Since(toldAt); d > time.Minute {
+			if l := order.lost - told; l > 0 {
+				log.Printf("[sunsdr] %d Pakete in %.0f s verloren – Netzwerk prüfen (WLAN, VPN)", l, d.Seconds())
 			}
+			told, toldAt = order.lost, time.Now()
 		}
-		last, first = s, false
-		var pk float32
-		for x := range i {
-			p := b[pktHeader+6*x:]
-			i[x], q[x] = i24(p), i24(p[3:]) // measured on a PRO: the other way round the spectrum is mirrored
-			pk = max(pk, q[x], -q[x], i[x], -i[x])
-		}
-		lv.see(pk)
-		r.shift.Store(int64(lv.shift))
-		k := float32(int(1)<<lv.shift) / 256
-		for x := range i {
-			q[x] *= k
-			i[x] *= k
-		}
-		feed(i, q)
 	}
 }
 
