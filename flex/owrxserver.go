@@ -56,18 +56,25 @@ type listener struct {
 
 	level atomic.Uint64 // of the S-meter, dB below full scale, float64 bits
 
-	mu    sync.Mutex
-	on    bool // wants audio
-	off   float64
-	p     dsp.RxParams
-	hz    int // audio rate; written by command only
-	rx    *dsp.Receiver
-	rate  float64 // that of rx
-	res   *dsp.Resampler
-	pcm   []float32
-	codec imaCodec
-	left  int // bytes until the next SYNC
-	zero  []complex64
+	mu      sync.Mutex
+	on      bool // wants audio
+	mod     string
+	off     float64
+	mid     float64 // the middle he has been told
+	hears   float64 // where he is by that
+	moved   bool    // for radio: he has tuned
+	movedAt time.Time
+	ours    bool // our own page, which can be moved
+	src     *tap // that of rx
+	p       dsp.RxParams
+	hz      int // audio rate; written by command only
+	rx      *dsp.Receiver
+	rate    float64 // that of rx
+	res     *dsp.Resampler
+	pcm     []float32
+	codec   imaCodec
+	left    int // bytes until the next SYNC
+	zero    []complex64
 }
 
 const (
@@ -90,11 +97,11 @@ func (b *Bridge) handler() http.Handler {
 		b.mu.Unlock()
 		profiles := []any{}
 		if v.ok {
-			profiles = append(profiles, map[string]any{"name": "Panadapter", "center_freq": int(v.center), "sample_rate": int(v.rate)})
+			profiles = append(profiles, map[string]any{"name": v.name, "center_freq": int(v.center), "sample_rate": int(v.rate)})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"receiver": map[string]any{"name": b.Name, "admin": "", "gps": map[string]int{"lat": 0, "lon": 0}, "asl": 0, "location": ""},
-			"max_clients": b.Users, "version": owrxVersion, "sdrs": []any{map[string]any{"name": "FlexRadio", "type": "FlexRadio", "profiles": profiles}}})
+			"max_clients": b.Users, "version": owrxVersion, "sdrs": []any{map[string]any{"name": v.name, "type": v.name, "profiles": profiles}}})
 	})
 	m.HandleFunc("GET /ws/", b.serve)
 	return m
@@ -103,7 +110,7 @@ func (b *Bridge) handler() http.Handler {
 const owrxVersion = "SDR-Nanny"
 
 func newListener(b *Bridge, c *wsConn, who string) *listener {
-	l := &listener{b: b, c: c, who: who, out: make(chan []byte, owrxQueue), hz: owrxHz, res: dsp.NewResampler(owrxHz),
+	l := &listener{b: b, c: c, who: who, mod: "usb", out: make(chan []byte, owrxQueue), hz: owrxHz, res: dsp.NewResampler(owrxHz),
 		p: dsp.RxParams{Mode: "USB", Lo: 300, Hi: 3000, AGC: "med", AGCAuto: true, AGCT: 40}}
 	l.level.Store(math.Float64bits(-150))
 	return l
@@ -123,12 +130,14 @@ func (b *Bridge) serve(w http.ResponseWriter, r *http.Request) {
 	defer c.c.Close()
 	late := time.AfterFunc(owrxGreet, func() { c.c.Close() }) // read alone would wait on as long as pings come
 	defer late.Stop()
-	if m, err := c.read(owrxGreet); err != nil || !strings.HasPrefix(string(m), "SERVER DE CLIENT") || !strings.Contains(string(m)+" ", " type=receiver ") {
+	m, err := c.read(owrxGreet)
+	if err != nil || !strings.HasPrefix(string(m), "SERVER DE CLIENT") || !strings.Contains(string(m)+" ", " type=receiver ") {
 		return
 	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	late.Stop()
 	l := newListener(b, c, host)
+	l.ours = strings.Contains(string(m), " client=sdr-nanny ")
 	b.mu.Lock()
 	full := len(b.users) >= b.Users
 	if !full {
@@ -180,17 +189,19 @@ func (l *listener) write(done <-chan struct{}) {
 		modes = append(modes, map[string]any{"modulation": m.id, "name": m.name, "type": "analog", "requirements": []string{}, "squelch": true,
 			"bandpass": map[string]any{"low_cut": m.lo, "high_cut": m.hi}})
 	}
-	l.value("receiver_details", map[string]any{"receiver_name": l.b.Name, "receiver_location": "", "receiver_asl": 0,
-		"receiver_gps": map[string]int{"lat": 0, "lon": 0}, "locator": "", "photo_title": "", "photo_desc": ""})
+	details := func(name string) {
+		l.value("receiver_details", map[string]any{"receiver_name": strings.TrimSpace(l.b.Name + " " + name), "receiver_location": "", "receiver_asl": 0,
+			"receiver_gps": map[string]int{"lat": 0, "lon": 0}, "locator": "", "photo_title": "", "photo_desc": ""})
+	}
+	details("")
 	l.value("config", map[string]any{"waterfall_colors": []string{"#000000", "#0b2a5b", "#1f7a8c", "#e0c341", "#d1431f", "#ffffff"},
 		"waterfall_auto_levels": map[string]int{"min": 3, "max": 10}, "waterfall_auto_min_range": 50, "fft_size": iqFFT, "fft_compression": "adpcm",
 		"audio_compression": "adpcm", "max_clients": l.b.Users, "tuning_precision": 2})
 	l.value("features", map[string]bool{"core": true}) // while this is empty, OpenWebRX's own client never starts the audio
 	l.value("modes", modes)
 
-	const profile = "flexradio|panadapter"
 	var sent bridgeView
-	why, users := "", -1
+	why, name, users, begun := "", "", -1, false
 	t := time.NewTicker(owrxPeriod)
 	defer t.Stop()
 	at := time.Now()
@@ -199,23 +210,44 @@ func (l *listener) write(done <-chan struct{}) {
 		v, n := l.b.view, len(l.b.users)
 		l.b.mu.Unlock()
 		var err error
+		if v.ok && v.name != name {
+			name = v.name
+			details(name)
+		}
+		if v.ok && (v.free != sent.free || v.max != sent.max || v.name != sent.name || !sent.ok) {
+			l.value("profiles", v.profiles())
+		}
 		switch {
 		case v.ok && !sent.ok: // also after a pause: the client has stopped everything then
 			mode, off := startAt(v)
+			move := v.dial && l.ours
+			if !begun || move { // before he can answer
+				begun = true
+				l.at(mode, off, v.center)
+			} else {
+				l.middle(v.center)
+			}
 			err = l.value("config", map[string]any{"waterfall_levels": map[string]int{"min": -120, "max": -40}, "waterfall_auto_level_default_mode": true,
 				"samp_rate": int(v.rate), "center_freq": int(v.center), "start_mod": mode, "start_freq": int(v.center) + off, "start_offset_freq": off,
-				"initial_squelch_level": -150, "squelch_auto_margin": 10, "sdr_id": "flexradio", "profile_id": "panadapter"})
+				"initial_squelch_level": -150, "squelch_auto_margin": 10, "sdr_id": "nanny", "profile_id": "panadapter", "level_unit": v.unit(), "move": move})
 			for _, k := range []string{"dial_frequencies", "bookmarks"} {
 				l.value(k, []string{})
 			}
-			l.value("profiles", []any{map[string]string{"id": profile, "name": l.b.Name}})
 			sent, why = v, ""
-		case v.ok && (v.center != sent.center || v.rate != sent.rate):
-			err = l.value("config", map[string]any{"samp_rate": int(v.rate), "center_freq": int(v.center)})
+		case v.ok && (v.center != sent.center || v.rate != sent.rate || v.dbm != sent.dbm):
+			l.middle(v.center)
+			err = l.value("config", map[string]any{"samp_rate": int(v.rate), "center_freq": int(v.center), "level_unit": v.unit()})
+			sent = v
+		case v.ok:
 			sent = v
 		case !v.ok && v.why != "" && (v.why != why || sent.ok):
 			err = l.value("sdr_error", v.why)
 			sent, why = v, v.why
+		}
+		if v.ok && v.dial {
+			if mode, off, ok := l.moveTo(v); ok { // only our own page knows "move"
+				err = l.value("config", map[string]any{"start_mod": mode, "start_offset_freq": off, "move": true})
+			}
 		}
 		if n != users {
 			l.value("clients", n)
@@ -242,6 +274,67 @@ func (l *listener) write(done <-chan struct{}) {
 			return
 		}
 	}
+}
+
+func (v bridgeView) unit() string {
+	if v.dbm {
+		return "dBm"
+	}
+	return "dBFS"
+}
+
+// profiles are what OpenWebRX lets a listener choose from: the panadapter, or the bands if nobody else has the receiver.
+func (v bridgeView) profiles() []any {
+	l := []any{map[string]string{"id": "nanny|panadapter", "name": v.name}}
+	for _, b := range owrxBands {
+		if v.free && b.mid <= v.max {
+			l = append(l, map[string]string{"id": "nanny|" + b.id, "name": v.name + " " + b.name})
+		}
+	}
+	return l
+}
+
+// choose moves the receiver to a band, if the listeners may.
+func (b *Bridge) choose(id string, l *listener) {
+	for i := range owrxBands {
+		if owrxBands[i].id != id {
+			continue
+		}
+		b.mu.Lock()
+		if b.view.ok && b.view.free {
+			b.ask = &bandWish{&owrxBands[i], l}
+		}
+		b.mu.Unlock()
+	}
+}
+
+// at notes where the client has been told to begin.
+func (l *listener) at(mode string, off int, center float64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.mid, l.hears = center, center+float64(off)
+	o := owrxModeOf(mode)
+	l.mod, l.off, l.p.Mode, l.p.Lo, l.p.Hi = mode, float64(off), o.rx, o.lo, o.hi
+	l.apply()
+}
+
+// middle notes the new middle. A client either keeps its distance from it or sends one that keeps its frequency: neither is tuning.
+func (l *listener) middle(center float64) {
+	l.mu.Lock()
+	l.mid = center
+	l.mu.Unlock()
+}
+
+// moveTo is where the dial of a transceiver has gone, if the listener's own is elsewhere and he has not just turned it.
+func (l *listener) moveTo(v bridgeView) (mode string, off int, ok bool) {
+	mode, off = startAt(v)
+	l.mu.Lock()
+	ok = l.ours && (l.mod != mode || math.Abs(l.off-float64(off)) > directEar) && (!v.free || time.Since(l.movedAt) > ownSettle)
+	l.mu.Unlock()
+	if ok {
+		l.at(mode, off, v.center)
+	}
+	return
 }
 
 // startAt is where a listener begins: at the slice selected in AetherSDR, if it is in sight.
@@ -281,6 +374,9 @@ func (l *listener) command(m []byte) {
 		return v, ok && math.Abs(v) < 1e9
 	}
 	switch j.Type {
+	case "selectprofile": // the bands, while no AetherSDR leads
+		id, _ := j.Params["profile"].(string)
+		l.b.choose(strings.TrimPrefix(id, "nanny|"), l)
 	case "connectionproperties":
 		// Making the filter takes longer than a packet of the radio lasts: here, not where all others wait for it.
 		if v, ok := num("output_rate"); ok && v >= 8000 && v <= 48000 && int(v) != l.hz && time.Since(l.changed) > time.Second {
@@ -299,8 +395,10 @@ func (l *listener) command(m []byte) {
 		if len(j.Params) == 0 {
 			return
 		}
+		mod, off := l.mod, l.off
 		if id, ok := j.Params["mod"].(string); ok {
 			if o := owrxModeOf(id); o != nil {
+				l.mod = id
 				l.p.Mode, l.p.Lo, l.p.Hi = o.rx, o.lo, o.hi
 			}
 		}
@@ -317,6 +415,11 @@ func (l *listener) command(m []byte) {
 		if v, ok := num("offset_freq"); ok {
 			l.off = v
 		}
+		hears := l.mid + l.off
+		if l.mod != mod || l.off != off && math.Abs(hears-l.hears) > 1 {
+			l.moved, l.movedAt = true, time.Now()
+		}
+		l.hears = hears
 		if v, ok := num("squelch_level"); ok {
 			l.p.Squelch, l.p.SqLevel = v > -150, v+140
 		}
@@ -333,18 +436,19 @@ func (l *listener) apply() {
 }
 
 // feed takes the next n samples of the radio, nil for silence. It is called by one goroutine, for all listeners.
-func (l *listener) feed(x []complex64, n int, rate, center float64, tx bool) {
+func (l *listener) feed(from *tap, x []complex64, n int, rate, center float64, tx bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.moved, l.movedAt = false, time.Time{} // of no concern to a transceiver that may come next
 	if !l.on {
 		return
 	}
-	if l.rx == nil || l.rate != rate {
-		l.rate = rate
-		l.rx = dsp.NewIQReceiver(rate, new(atomic.Uint64), l.audio) // no calibration: dB below full scale
-		l.rx.Pause = &l.b.tx
-		if l.b.Relay != nil {
-			l.rx.Own = l.b.Relay.s.air.listen(&airTap{})
+	if l.rx == nil || l.rate != rate || l.src != from {
+		l.rate, l.src = rate, from
+		l.rx = dsp.NewIQReceiver(rate, from.cal, l.audio)
+		l.rx.Pause = from.pause
+		if l.b.s != nil {
+			l.rx.Own = l.b.s.air.listen(&airTap{})
 		}
 		l.p.RF = center + l.off
 		l.apply()

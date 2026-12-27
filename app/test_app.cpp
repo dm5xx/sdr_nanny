@@ -197,11 +197,17 @@ private slots:
         for (auto x : card->findChildren<QLabel *>())
             l << x->text();
         QVERIFY(l.join('|').contains("FLEX-6600 bereit") && l.join('|').contains("Shack_via_SDR-Nanny"));
-        QVERIFY(!l.join('|').contains("dieser-Rechner"));
-        card->show({{"Online", true}, {"Bridge", QJsonObject{{"Port", 8063}, {"State", "in Betrieb"}, {"Listeners", 2}}}});
-        QVERIFY(std::ranges::any_of(card->findChildren<QLabel *>(), [](auto x) { return x->text() == "OpenWebRX: http://dieser-Rechner:8063, Hörer: 2. in Betrieb"; }));
+        auto port = o.findChild<BridgeCard *>();
+        QVERIFY(port && port->isHidden());
+        o.show({{"Online", true}, {"Bridge", QJsonObject{{"Port", 8063}, {"State", "SDRPLAY in Betrieb"}, {"Listeners", 2}}}}, {});
+        QVERIFY(card->isHidden() && !port->isHidden());
+        l.clear();
+        for (auto x : port->findChildren<QLabel *>())
+            l << x->text();
+        QVERIFY(l.join('|').contains("http://dieser-Rechner:8063") && l.join('|').contains("SDRPLAY in Betrieb"));
+        QCOMPARE(port->findChild<Pill *>()->text(), QString("2 Hörer"));
         o.clear({});
-        QVERIFY(card->isHidden());
+        QVERIFY(port->isHidden());
     }
 
     void keepsTheLevelSetByHand() {

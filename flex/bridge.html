@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SDR-Nanny – FlexRadio</title>
+<title>SDR-Nanny</title>
 <style>
 :root{color-scheme:dark;--bg:#121716;--fg:#e4e9e6;--mut:#97a39e;--line:#2d3634;--card:#1a2120;--acc:#7fbbe3;--bad:#f08a7c}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,"Segoe UI",sans-serif;height:100dvh;display:flex;flex-direction:column}
 header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
 h1{font-size:1rem;margin:0}#who{color:var(--mut);font-size:.85rem;margin-left:auto}
-button,input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:4px 12px}
+button,input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:4px 12px}
 button{cursor:pointer}button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #khz{width:9.5em;font-size:1.2rem;font-variant-numeric:tabular-nums;text-align:right}#modes{display:flex;gap:4px;flex-wrap:wrap}
 label{display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--mut)}input[type=range]{padding:0;width:120px;accent-color:var(--acc)}
@@ -17,9 +17,10 @@ label{display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--mut)}
 #scale{position:relative;height:24px;color:var(--mut);font-size:.75rem;overflow:hidden;border-bottom:1px solid var(--line)}#scale span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 #band{position:absolute;top:0;bottom:0;background:#7fbbe333;pointer-events:none}#dial{position:absolute;top:0;bottom:0;width:1px;background:var(--acc);pointer-events:none}
 </style></head><body>
-<header><h1 id="name">FlexRadio</h1>
+<header><h1 id="name">SDR-Nanny</h1>
 <button id="play" aria-pressed="false">Ton an</button>
 <label>kHz <input id="khz" inputmode="decimal" aria-label="Frequenz in kHz" disabled></label>
+<select id="band-choice" aria-label="Band" hidden></select>
 <div id="modes" role="group" aria-label="Betriebsart"></div>
 <label>Lautstärke <input id="vol" type="range" min="0" max="100" value="60"></label>
 <label>Rauschsperre <input id="sql" type="range" min="-150" max="0" value="-150"></label>
@@ -38,7 +39,7 @@ nib(n){this.i=clamp(this.i+idx[n&7],0,88);let d=this.s>>3;if(n&1)d+=this.s>>2;if
 audio(b){const o=[];for(const c of b){if(this.left>0){o.push(this.nib(c&15)/32768,this.nib(c>>4)/32768);this.left--}
 else if(this.sync<4)this.sync=c==='SYNC'.charCodeAt(this.sync)?this.sync+1:0;
 else if(this.head.push(c)===4){const h=new DataView(Uint8Array.from(this.head).buffer);this.i=clamp(h.getInt16(0,true),0,88);this.p=h.getInt16(2,true);this.head=[];this.sync=0;this.left=1001}}return o}}
-let ws,center=0,rate=0,size=4096,off=0,mode=null,modes=[],codec,ctx=null,gain,due=0,min=0,max=0,on=false,wait=1000;
+let ws,center=0,rate=0,size=4096,off=0,mode=null,modes=[],codec,ctx=null,gain,due=0,min=0,max=0,on=false,wait=1000,unit='dBFS';
 const send=o=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))};
 const text=(e,t)=>{e.textContent=t};
 function say(t){$('msg').hidden=!t;text($('msg'),t||'')}
@@ -71,7 +72,8 @@ s.start(due);due+=b.duration}
 $('play').onclick=()=>{on=!on;$('play').setAttribute('aria-pressed',on);text($('play'),on?'Ton aus':'Ton an');
 if(on){ctx=ctx||new AudioContext({latencyHint:'interactive'});if(!gain){gain=ctx.createGain();gain.connect(ctx.destination)}vol();ctx.resume();due=0;start()}else if(ctx)ctx.suspend()};
 const vol=()=>{if(gain)gain.gain.value=($('vol').value/100)**2*1.5};
-$('vol').oninput=vol;$('sql').oninput=dsp;
+$('band-choice').onchange=e=>{if(e.target.value)send({type:'selectprofile',params:{profile:e.target.value}});e.target.selectedIndex=0};
+$('vol').oninput=vol;$('sql').oninput=()=>{if(on&&mode)send({type:'dspcontrol',params:{squelch_level:+$('sql').value}})};
 $('khz').onchange=()=>{const f=parseFloat($('khz').value.replace(/\s/g,'').replace(',','.'));$('khz').blur();if(f>0)tune(f*1e3-center-shift());mark()};
 $('view').onpointerdown=e=>{const r=$('view').getBoundingClientRect(),m=modes.find(x=>x.modulation===mode);if(!m)return;
 const f=(e.clientX-r.left)/r.width*rate-rate/2;tune(mode==='cw'?f-800:Math.round((center+f)/100)*100-center)};
@@ -86,9 +88,10 @@ if(e.data.startsWith('CLIENT DE SERVER')){wait=1000;return}
 const j=JSON.parse(e.data),v=j.value;switch(j.type){
 case'receiver_details':text($('name'),v.receiver_name);document.title=v.receiver_name;break;
 case'modes':modes=v;$('modes').replaceChildren(...v.map(m=>{const b=document.createElement('button');b.textContent=m.name;b.dataset.m=m.modulation;b.onclick=()=>setMode(m.modulation);return b}));break;
-case'config':if('samp_rate'in v)rate=v.samp_rate;if('center_freq'in v)center=v.center_freq;
-if('start_mod'in v){if(!mode){mode=v.start_mod;off=v.start_offset_freq}say('');start()}scale();mark();break;
-case'smeter':text($('db'),v>0?(10*Math.log10(v)).toFixed(0)+' dBFS':'–');break;
+case'profiles':{const s=$('band-choice');s.hidden=v.length<2;s.replaceChildren(...v.map((p,i)=>{const o=document.createElement('option');o.value=i?p.id:'';o.textContent=i?p.name:'Band wählen';return o}));break}
+case'config':if('level_unit'in v)unit=v.level_unit;if('samp_rate'in v)rate=v.samp_rate;if('center_freq'in v)center=v.center_freq;
+if('start_mod'in v&&!('samp_rate'in v)){mode=v.start_mod;off=v.start_offset_freq}else if('start_mod'in v){if(!mode||v.move){mode=v.start_mod;off=v.start_offset_freq}say('');start()}scale();mark();break;
+case'smeter':text($('db'),v>0?(10*Math.log10(v)).toFixed(0)+' '+unit:'–');break;
 case'clients':text($('who'),v+' Hörer');break;
 case'sdr_error':rate=0;text($('db'),'–');scale();mark();say(v);break;
 case'backoff':say('Alle Plätze sind belegt.');wait=16000}}}

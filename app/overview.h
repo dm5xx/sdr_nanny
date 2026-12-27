@@ -84,7 +84,19 @@ public:
 
 private:
     Pill *online;
-    QLabel *state, *text, *bridge;
+    QLabel *state, *text;
+};
+
+// The port for listeners with a browser or an OpenWebRX program.
+class BridgeCard : public Card {
+    Q_OBJECT
+public:
+    BridgeCard();
+    void show(const QJsonObject &bridge);
+
+private:
+    Pill *online;
+    QLabel *state, *text;
 };
 
 class Overview : public QScrollArea {
@@ -119,6 +131,7 @@ private:
     QVBoxLayout *left, *right, *trxBox, *sliceBox;
     QHash<QString, SourceCard *> sources;
     FlexCard *flexCard;
+    BridgeCard *bridgeCard;
     Card *sliceCard, *clientCard;
     QLabel *clientText;
     QHash<QString, TRXCard *> trxCards;

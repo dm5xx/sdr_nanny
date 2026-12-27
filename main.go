@@ -29,6 +29,7 @@ import (
 	"rx888flex/rig"
 	"rx888flex/rx888"
 	"rx888flex/sdrplay"
+	"rx888flex/settings"
 	"rx888flex/sim"
 	"rx888flex/sound"
 	"rx888flex/sunsdr"
@@ -160,9 +161,9 @@ func define(fs *flag.FlagSet) *program {
 	flexOn := newToggle(fs, "flexradio-on", "echtes FlexRadio durchreichen (sonst, sobald flexradio gesetzt ist)")
 	flexAddr := fs.String("flexradio", "", "echtes FlexRadio: auto oder die IP-Adresse; es erscheint in AetherSDR als zweites Radio")
 	flexPort := fs.Int("flexradio-port", 4994, "TCP-Port, auf dem AetherSDR das FlexRadio hier findet")
-	bridgeOn := fs.Bool("flexradio-bridge", false, "das durchgereichte FlexRadio auch als OpenWebRX anbieten; Hörer folgen dem Panadapter von AetherSDR")
-	bridgePort := fs.Int("flexradio-bridge-port", 8063, "TCP-Port für OpenWebRX-Hörer und Browser")
-	bridgeUsers := fs.Int("flexradio-bridge-users", 4, "höchste Zahl gleichzeitiger OpenWebRX-Hörer (1..16)")
+	bridgeOn := fs.Bool("openwebrx-server", false, "den gerade benutzten Empfänger als OpenWebRX anbieten; Hörer folgen dem Panadapter von AetherSDR")
+	bridgePort := fs.Int("openwebrx-server-port", 8063, "TCP-Port für OpenWebRX-Hörer und Browser")
+	bridgeUsers := fs.Int("openwebrx-server-users", 4, "höchste Zahl gleichzeitiger OpenWebRX-Hörer (1..16)")
 	flexRecord := fs.Bool("flexradio-record", false, "Gespräch mit dem FlexRadio ohne persönliche Angaben aufzeichnen")
 
 	ftdxOn := newToggle(fs, "ftdx10-on", "FTDX10 benutzen (sonst, sobald ftdx10 gesetzt ist)")
@@ -243,11 +244,11 @@ func define(fs *flag.FlagSet) *program {
 		if *flexAddr != "" && (*flexPort < 1 || *flexPort > 65535 || *flexPort == *port) {
 			return errors.New("flexradio-port: ein anderer Port als der von SDR-Nanny selbst, 1 bis 65535")
 		}
-		if *bridgeOn && *flexAddr != "" && (*bridgePort < 1 || *bridgePort > 65535 || *bridgePort == *port || *bridgePort == *flexPort) {
-			return errors.New("flexradio-bridge-port: ein Port von 1 bis 65535, den SDR-Nanny nicht schon benutzt")
+		if *bridgeOn && (*bridgePort < 1 || *bridgePort > 65535 || *bridgePort == *port || *flexAddr != "" && *bridgePort == *flexPort) {
+			return errors.New("openwebrx-server-port: ein Port von 1 bis 65535, den SDR-Nanny nicht schon benutzt")
 		}
-		if *bridgeOn && *flexAddr != "" && (*bridgeUsers < 1 || *bridgeUsers > 16) {
-			return errors.New("flexradio-bridge-users: 1 bis 16 angeben")
+		if *bridgeOn && (*bridgeUsers < 1 || *bridgeUsers > 16) {
+			return errors.New("openwebrx-server-users: 1 bis 16 angeben")
 		}
 		if ftdxOn.set && !ftdxOn.on {
 			*ftdx, *cwPort, *micOut, *txOn = "", "", "", false
@@ -477,19 +478,18 @@ func define(fs *flag.FlagSet) *program {
 				}
 				r.Record = filepath.Join(dir, "SDR-Nanny")
 			}
-			if *bridgeOn {
-				r.Bridge = &flex.Bridge{Relay: r, Name: *name + " FlexRadio", Port: *bridgePort, Users: *bridgeUsers}
-			}
 			s.AddRelay(r)
 			start("FlexRadio", r.Owed, func() { r.Run(stop) })
-			if r.Bridge != nil {
-				start("OpenWebRX-Port", nil, func() { r.Bridge.Run(stop) })
-			}
 		}
 		for _, k := range remotes { // after the own receivers: these are preferred
 			src := s.AddRemote(k)
 			go src.Play(k.Pull, stop)
 			start(k.Name, nil, func() { k.Run(stop) })
+		}
+		if *bridgeOn { // when all receivers are attached
+			b := &flex.Bridge{Name: *name, Port: *bridgePort, Users: *bridgeUsers}
+			s.AddBridge(b)
+			start("OpenWebRX-Port", nil, func() { b.Run(stop) })
 		}
 		real := !*simulate || *ftdx != "" || *sun != ""
 		for i := range icoms {
@@ -637,7 +637,7 @@ func readConfig(fs *flag.FlagSet, path string) error {
 				continue
 			}
 			k, v, ok := strings.Cut(l, "=")
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			k, v = settings.Name(strings.TrimSpace(k)), strings.TrimSpace(v)
 			if !ok || fs.Lookup(k) == nil || k == "config" {
 				return fmt.Errorf("%s, Zeile %d: unbekannte Einstellung %q", p, n+1, l)
 			}

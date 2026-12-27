@@ -14,7 +14,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}label{display:f
 p{margin:4px 0;color:var(--mut)}
 </style></head><body><main>
 <h1 id="name">SDR-Nanny</h1><div id="state">…</div>
-<p id="fx" hidden></p><div id="src"></div>
+<p id="fx" hidden></p><p id="ow" hidden></p><div id="src"></div>
 <section id="trxs"><h2>Sender</h2><ul id="tx"></ul></section>
 <section><h2>Slices</h2><ul id="sl"></ul></section>
 <section><h2>Verbundene Programme</h2><ul id="cl"></ul></section>
@@ -38,6 +38,6 @@ q('.pk').textContent=r.Online?r.PeakDBFS.toFixed(0)+' dBFS':'–';const b=p?r.Bl
 q('.hi').textContent=r.Online&&r.PeakDBFS>-2?'Der Wandler übersteuert. Verstärkung verringern.':'';c.prev=r;for(const e of c.q('dl').parentNode.querySelectorAll('dl,label'))e.hidden=r.Direct;if(r.Direct){q('.hi').textContent=r.Remote?'Empfänger im Internet; ein Platz dort wird nur beim Zuhören belegt.':'Empfänger des Transceivers; Verstärkung am Gerät einstellen.';continue}
 if(Date.now()>c.hold){q('.ga').value=r.Gain;q('.gv').textContent=r.Gain+' dB';q('.au').checked=r.AutoGain}}
 $('trxs').hidden=!i.TRX;const t=[];for(const x of i.TRX||[]){t.push(x.Name+': '+x.State+(x.TX?'':' (Senden gesperrt)'));if(x.Mic)t.push(x.Mic);for(const h of x.Hints||[])t.push('⚠ '+h)}list($('tx'),t,'–');
-list($('sl'),i.Slices,'Keine');$('fx').hidden=!i.Flex;if(i.Flex)$('fx').textContent='FlexRadio: '+i.Flex.State+(i.Flex.Online?' In AetherSDR „'+i.Flex.Entry+'“ auswählen.':'')+(i.Flex.Bridge?' OpenWebRX'+(i.Flex.Bridge.Port?', Port '+i.Flex.Bridge.Port:'')+': '+i.Flex.Bridge.State+'.':'');list($('cl'),i.Clients,'Noch keine');
+list($('sl'),i.Slices,'Keine');$('fx').hidden=!i.Flex;if(i.Flex)$('fx').textContent='FlexRadio: '+i.Flex.State+(i.Flex.Online?' In AetherSDR „'+i.Flex.Entry+'“ auswählen.':'');const b=i.Bridge;$('ow').hidden=!b;if(b)$('ow').textContent='OpenWebRX für Mithörer'+(b.Port?', Port '+b.Port:'')+': '+b.State+'. Hörer: '+b.Listeners;list($('cl'),i.Clients,'Noch keine');
 }catch(e){$('state').textContent='Programm antwortet nicht';$('state').className='bad'}setTimeout(tick,1000)}tick();
 </script></body></html>

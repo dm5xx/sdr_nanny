@@ -24,10 +24,9 @@ import (
 // It rebuilds nothing. Every line and every packet passes unchanged, also what nobody here knows, except where an address
 // has to be another one: the port of the streams and the connections for files. See .claude/context/flex-proxy-plan.md.
 type Relay struct {
-	Radio  string  // address of the FlexRadio, with or without port, or "auto"
-	Port   int     // TCP port here
-	Record string  // folder for a recording, empty = none
-	Bridge *Bridge // the same radio for others, as an OpenWebRX; may be nil
+	Radio  string // address of the FlexRadio, with or without port, or "auto"
+	Port   int    // TCP port here
+	Record string // folder for a recording, empty = none
 
 	s        *Server
 	mu       sync.Mutex
@@ -100,7 +99,6 @@ type RelayInfo struct {
 	Entry       string // its name in AetherSDR
 	Online      bool
 	Clients     int
-	Bridge      *BridgeInfo `json:",omitempty"`
 }
 
 const (
@@ -137,7 +135,7 @@ func (r *Relay) online() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.up }
 func (r *Relay) info() *RelayInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return &RelayInfo{Name: cmp.Or(r.facts.name, "FlexRadio"), Entry: r.facts.entry(), State: r.state, Online: r.up, Clients: len(r.sessions), Bridge: r.Bridge.info()}
+	return &RelayInfo{Name: cmp.Or(r.facts.name, "FlexRadio"), Entry: r.facts.entry(), State: r.state, Online: r.up, Clients: len(r.sessions)}
 }
 
 func (r *Relay) clients() (l []string) {
@@ -146,7 +144,7 @@ func (r *Relay) clients() (l []string) {
 	for x := range r.sessions {
 		l = append(l, x.peer.String()+" (am FlexRadio)")
 	}
-	return append(l, r.Bridge.listeners()...)
+	return
 }
 
 // Owed tells after Run whether a client was transmitting and the radio has not confirmed the end.

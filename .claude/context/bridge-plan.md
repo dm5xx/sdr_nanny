@@ -1,14 +1,21 @@
-# Bridge mode: the real FlexRadio as an OpenWebRX server (built 2026-12-26: `flex/bridge.go`, `flex/owrxserver.go`, `flex/bridge.html`, `dsp/iq.go`)
+# OpenWebRX server for listeners: the receiver in use (FlexRadio built 2026-12-26, our own receivers 2026-12-27: `flex/bridgeown.go`, `flex/bridge.go`, `flex/owrxserver.go`, `flex/bridge.html`, `dsp/iq.go`)
 
 User wish 2026-12-26: a switch; when on, the stream of the FlexRadio that is passed on (`flex/relay.go`) is offered on a real OpenWebRX port
-(https://github.com/jketterl/openwebrx): other software connects to it, and a browser can open it. Options `flexradio-bridge`, `-port` (8063), `-users` (4).
+(https://github.com/jketterl/openwebrx): other software connects to it, and a browser can open it. Options `openwebrx-server`, `-port` (8063), `-users` (4); `flexradio-bridge…` of 3.13 is translated by `settings.Name`.
 
 ## Decided (user, 2026-12-26)
 
 The bridge shows the panadapter of the AetherSDR connected through the relay: listeners move with it, and without AetherSDR there is nothing to hear
 (the port says so). No panadapter and no multiFLEX place of its own.
 
-## How it works
+User, 2026-12-27, for all other receivers: one port and one switch for all; what is streamed is the receiver just active. RX888: only the panadapter of AetherSDR, nothing without it.
+SDRplay, Airspy, SunSDR, Icom: listeners may move them (bands as OpenWebRX profiles) only while no AetherSDR leads, the last one wins.
+
+Chosen by us: with slices of ours and an AetherSDR at the relayed FlexRadio at once, ours come first; of several AetherSDR the slice selected or tuned last. A Web-888 guest counts as an AetherSDR, after the FlexRadio.
+A pan wider than 960 kHz: the part around the slice, which moves on only when the slice leaves 80 % of it. Icom: everybody hears the dial; our page's dial is moved along (`config` with `move`, ours only), other clients keep theirs.
+Listening alone never moves a device: `playDirect` calls `Follow` only for a real change by a listener (`listener.radio`; the same absolute frequency sent again after a new centre is none), `spot` moves a tuner's window only for a chosen band, `Source.follower` ignores `port` guests. A panadapter without a slice counts as an AetherSDR. Levels of our receivers are dBm (`level_unit`), of the FlexRadio dBFS.
+
+## How it works (FlexRadio)
 
 - `Bridge.link`: a connection of our own to the radio, only while somebody listens. DAX IQ 192 kHz; the pan is that of AetherSDR's active slice. All writing goes
   through `iqLink.send`; `TestBridge*` fail if anything that keys is ever sent.

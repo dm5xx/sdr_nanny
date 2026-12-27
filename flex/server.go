@@ -88,7 +88,8 @@ type Server struct {
 	listeners map[*session]bool
 	sent      int // audio samples per client so far, for the tests
 	udp       *net.UDPConn
-	relay     *Relay // nil: no real FlexRadio
+	relay     *Relay  // nil: no real FlexRadio
+	bridge    *Bridge // nil: no OpenWebRX port
 }
 
 func New(cfg Config) *Server {
@@ -243,6 +244,7 @@ type Info struct {
 	TRX             []TRXInfo
 	Clients, Slices []string
 	Flex            *RelayInfo  `json:",omitempty"` // the real FlexRadio, if one is passed on
+	Bridge          *BridgeInfo `json:",omitempty"` // the OpenWebRX port, if it is switched on
 	Detail          []SliceInfo `json:"-"`          // Slices for the window, not part of the web API
 	Unknown         []string    `json:",omitempty"` // what AetherSDR asked for and this program does not know
 }
@@ -318,6 +320,8 @@ func (s *Server) Info() Info {
 		i.Online = i.Online || i.Flex.Online
 		i.Clients = append(i.Clients, s.relay.clients()...)
 	}
+	i.Bridge = s.bridge.info()
+	i.Clients = append(i.Clients, s.bridge.listeners()...)
 	sort.Strings(i.Clients)
 	for _, r := range s.sources {
 		_, k := r.kiwi.users()

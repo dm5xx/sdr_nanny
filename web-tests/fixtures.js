@@ -63,12 +63,19 @@ exports.test = base.test.extend({
   bridge: async ({ request }, use) => {
     const flex = await fakeFlex();
     const [relay, port] = [await freePort(), await freePort()];
-    const nanny = await start(['-flexradio', `127.0.0.1:${flex.port}`, '-flexradio-port', String(relay), '-flexradio-bridge', '-flexradio-bridge-port', String(port)]);
-    const info = async () => (await (await request.get(nanny.url + '/api/info')).json()).Flex;
-    await base.expect.poll(async () => (await info()).Online && (await info()).Bridge.Port, { timeout: 15000 }).toBe(port);
+    const nanny = await start(['-flexradio', `127.0.0.1:${flex.port}`, '-flexradio-port', String(relay), '-openwebrx-server', '-openwebrx-server-port', String(port)]);
+    const info = async () => (await request.get(nanny.url + '/api/info')).json();
+    await base.expect.poll(async () => (await info()).Flex.Online && (await info()).Bridge.Port, { timeout: 15000 }).toBe(port);
     await use({ url: `http://127.0.0.1:${port}`, info, aether: () => flex.aether(relay) });
     await nanny.stop();
     flex.stop();
+  },
+  // A receiver of our own on the OpenWebRX port: an Airspy, which sees only a window.
+  tuner: async ({}, use) => {
+    const port = await freePort();
+    const nanny = await start(['-rx888=false', '-airspyhf', '-openwebrx-server', '-openwebrx-server-port', String(port)]);
+    await use({ url: `http://127.0.0.1:${port}` });
+    await nanny.stop();
   },
 });
 exports.expect = base.expect;

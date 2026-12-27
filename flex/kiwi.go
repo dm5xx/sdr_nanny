@@ -85,12 +85,13 @@ type guest struct {
 	p    dsp.RxParams // Freq is the radio frequency
 	at   time.Time    // of the last tuning
 	told bool         // the transceiver has heard of it, see follower
+	port bool         // on the OpenWebRX port: Bridge moves the radio, and only when such a listener really tunes
 }
 
 // follower is the listener a transceiver follows while no slice needs it: who tuned last.
 func (r *Source) follower() (best *guest) {
 	for g := range r.guests {
-		if best == nil || g.at.After(best.at) {
+		if !g.port && (best == nil || g.at.After(best.at)) {
 			best = g
 		}
 	}

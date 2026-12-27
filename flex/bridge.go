@@ -21,17 +21,27 @@ import (
 	"rx888flex/dsp"
 )
 
-// Bridge offers the real FlexRadio that is passed on (Relay) as an OpenWebRX server: others hear and see the panadapter of the
-// AetherSDR that is connected through the relay, each with a frequency of his own in it. The samples are the radio's DAX IQ,
-// fetched over a connection of our own while somebody listens. It takes no slice and no panadapter, and it never sends
-// anything that could transmit. See .claude/context/bridge-plan.md; the listeners' side is owrxserver.go.
+// Bridge is an OpenWebRX server for the receiver in use: others hear and see the panadapter of AetherSDR, each with a
+// frequency of his own in it. Our own receivers are in bridgeown.go. Here is the real FlexRadio that is passed on (Relay):
+// the samples are the radio's DAX IQ, fetched over a connection of our own while somebody listens. It takes no slice and no
+// panadapter, and it never sends anything that could transmit. See .claude/context/bridge-plan.md; the listeners' side is
+// owrxserver.go.
 type Bridge struct {
-	Relay *Relay
-	Name  string // of the receiver, for the listeners
+	Name  string // for the listeners, before that of the receiver
 	Port  int    // TCP port, 0 = any
 	Users int    // most listeners at a time
 
+	s *Server
+
+	// Only for spot.
+	seen   map[*slice]any
+	lead   *slice
+	last   *Source   // shown last
+	place  float64   // the middle, without a slice
+	placed time.Time // when a listener chose it
+
 	mu    sync.Mutex
+	ask   *bandWish
 	users map[*listener]bool
 	view  bridgeView
 	state string
@@ -51,6 +61,11 @@ type bridgeView struct {
 	center, rate float64
 	freq         float64 // the active slice, to start with
 	mode         string
+	name         string  // of the receiver
+	dbm          bool    // levels are dBm, else below full scale
+	dial         bool    // it hears freq only
+	free         bool    // listeners may choose the band
+	max          float64 // up to here
 }
 
 // BridgeInfo is what the window shows.
@@ -70,7 +85,7 @@ const (
 	iqSilence  = 2 * time.Second
 	iqPatience = 2 * time.Second
 	iqDead     = 12 * time.Second // the radio answers our ping every 3 s
-	noAether   = "AetherSDR ist nicht über SDR-Nanny mit dem FlexRadio verbunden"
+	noAether   = "AetherSDR ist nicht mit SDR-Nanny verbunden"
 )
 
 func (b *Bridge) info() *BridgeInfo {
@@ -120,7 +135,7 @@ func (b *Bridge) Run(stop <-chan struct{}) {
 	b.mu.Lock()
 	b.users, b.wake, b.view.why = map[*listener]bool{}, make(chan struct{}, 1), noAether
 	b.mu.Unlock()
-	ln, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", b.Relay.s.cfg.IP, b.Port))
+	ln, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", b.s.cfg.IP, b.Port))
 	if err != nil {
 		b.say("TCP-Port %d ist belegt: %v", b.Port, err)
 		<-stop
@@ -129,7 +144,7 @@ func (b *Bridge) Run(stop <-chan struct{}) {
 	b.mu.Lock()
 	b.port = ln.Addr().(*net.TCPAddr).Port
 	b.mu.Unlock()
-	log.Printf("[openwebrx-port] das FlexRadio ist als OpenWebRX auf Port %d erreichbar", b.port)
+	log.Printf("[openwebrx-port] der gerade benutzte Empfänger ist als OpenWebRX auf Port %d erreichbar", b.port)
 	h := &http.Server{Handler: b.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	go h.Serve(ln)
 	defer func() {
@@ -143,15 +158,23 @@ func (b *Bridge) Run(stop <-chan struct{}) {
 	}()
 	for {
 		wait := 500 * time.Millisecond
-		addr, handle := b.Relay.client("")
+		addr, handle := b.s.relay.client("")
+		p, own := b.spot()
+		own = own && (p.led || handle == "")
 		switch {
-		case handle == "":
+		case !own && handle == "":
 			b.nothing(noAether)
 		case b.count() == 0:
 			b.say("wartet auf Hörer")
 			b.mu.Lock()
 			b.view = bridgeView{}
 			b.mu.Unlock()
+		case own:
+			b.play(p, stop)
+			b.mu.Lock()
+			b.view = bridgeView{}
+			b.mu.Unlock()
+			wait = ownTick
 		default:
 			err := b.link(addr, handle, stop)
 			b.mu.Lock()
@@ -173,6 +196,9 @@ func (b *Bridge) Run(stop <-chan struct{}) {
 
 // client is a GUI client that came through the relay: the one with the given handle if it is still there, else the first.
 func (r *Relay) client(handle string) (addr, h string) {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var first time.Time
@@ -311,7 +337,8 @@ func (b *Bridge) link(addr, handle string, stop <-chan struct{}) error {
 		if b.count() > 0 {
 			needed = now
 		}
-		if _, h := b.Relay.client(handle); h != handle || now.Sub(needed) > iqLinger {
+		p, own := b.spot()
+		if _, h := b.s.relay.client(handle); h != handle || now.Sub(needed) > iqLinger || own && p.led {
 			l.leave(lines)
 			return nil
 		}
@@ -521,7 +548,7 @@ func (l *iqLink) steer(now time.Time) {
 	case p.channel != l.ch && (l.calmed != pan || now.After(l.calm)):
 		l.bind(pan)
 	}
-	v := bridgeView{center: p.center}
+	v := bridgeView{center: p.center, name: "FlexRadio"}
 	if active != nil {
 		v.freq, v.mode = active.freq, active.mode
 	}
@@ -699,7 +726,8 @@ func (l *iqLink) receive() {
 	spec := dsp.NewIQSpec(iqFFT)
 	next, id := byte(0), uint32(0)
 	rate, fed := 0, time.Now()
-	heard, ahead := fed, 0 // the last packet, and samples given in advance
+	heard, ahead := fed, 0                  // the last packet, and samples given in advance
+	full := &tap{new(atomic.Uint64), &b.tx} // no calibration: dB below full scale
 	hand := func(give func(u *listener, center float64)) []*listener {
 		b.mu.Lock()
 		if rate > 0 {
@@ -721,7 +749,7 @@ func (l *iqLink) receive() {
 		n, from, err := l.udp.ReadFromUDP(buf)
 		if d := time.Since(fed); d > 60*time.Millisecond { // should the radio send no samples while it transmits: the own signal needs a clock
 			if n := int(d * time.Duration(rate) / time.Second); b.tx.Load() && n > 0 && d < time.Second {
-				hand(func(u *listener, center float64) { u.feed(nil, n, float64(rate), center, true) })
+				hand(func(u *listener, center float64) { u.feed(full, nil, n, float64(rate), center, true) })
 				ahead += n
 			}
 			fed = time.Now()
@@ -766,10 +794,10 @@ func (l *iqLink) receive() {
 		}
 		users := hand(func(u *listener, center float64) {
 			for range blocks - 1 { // silence keeps the time
-				u.feed(nil, len(x), float64(p.rate), center, tx)
+				u.feed(full, nil, len(x), float64(p.rate), center, tx)
 			}
 			if blocks > 0 {
-				u.feed(x, len(x), float64(p.rate), center, tx)
+				u.feed(full, x, len(x), float64(p.rate), center, tx)
 			}
 		})
 		spec.Write(x, p.rate/24, func(row []float32) {

@@ -44,7 +44,7 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 - WSL device scripts fail (too few samples/s) while SDR-Nanny and AetherSDR are in use on this PC (2026-12-26): ask the user to close them first.
 - Too few samples/s in the WSL scripts: compare with the commit before (`git archive HEAD` into an empty folder, both programs in turn) before looking for a bug.
 - `test/nanny.py` is timing sensitive (CW, audio gaps) on a loaded PC: run it alone before counting a failure.
-- Ports: TCP 4992, UDP 4991-4993, TCP 8073 (status page, RX888), 4994 (relay to a real FlexRadio), 8070-8072 (Web-888 faces of Discovery, HF+, SDRplay: `serveFace`), 8069 (SunSDR), 8068-8064 (Icom with scope: IC7300, IC7110, IC7610, IC7760, IC7851), 8074+ (OpenWebRX), 8063 (real FlexRadio as an OpenWebRX), UDP 50001/50002 (SunSDR).
+- Ports: TCP 4992, UDP 4991-4993, TCP 8073 (status page, RX888), 4994 (relay to a real FlexRadio), 8070-8072 (Web-888 faces of Discovery, HF+, SDRplay: `serveFace`), 8069 (SunSDR), 8068-8064 (Icom with scope: IC7300, IC7110, IC7610, IC7760, IC7851), 8074+ (OpenWebRX), 8063 (OpenWebRX for listeners: the receiver in use), UDP 50001/50002 (SunSDR).
 - The user's "Rimu Emulator" (a FLEX-6600) runs on this PC and holds TCP 4992 and UDP 4991: test beside it with `-ip <second address>`. Never stop it.
 - Test targets (user decision 2026-12-25): internet receivers (OpenWebRX, KiwiSDR/Web-888) are tested against real
   servers; everything on USB or in the local network (RX888, SDRplay, FTDX10, SunSDR) against simulators, because no

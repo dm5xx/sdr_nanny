@@ -1,4 +1,4 @@
-# Übergabe SDR-Nanny (Stand 27.12.2026, Version 3.13.0 und unveröffentlicht: Mithören beim Senden)
+# Übergabe SDR-Nanny (Stand 27.12.2026, Version 3.13.0 und unveröffentlicht: Mithören beim Senden, OpenWebRX-Port für alle Empfänger)
 
 ## 1. Worum es geht
 
@@ -81,10 +81,10 @@ Offene Sicherheitsfragen beim SunSDR:
 - SunSDR2 PRO: Empfang am echten Gerät geprüft (25.12.2026, auch über WireGuard, geänderte Ports, `sunsdr/live_test.go`). Vor dem ersten Senden an der Dummy-Load messen: An welcher Buchse kommt die Leistung bei `sunsdr-ant` 1 und 2 heraus (0x15 ist nur beim Empfang gemessen, beim DX gelten beim Senden andere Werte)? Was tut das Gerät, wenn die Verbindung beim Senden abreißt? Beantwortet es 0x18 beim Senden (nur dann bemerkt SDR-Nanny den Abriss nach 2 s)? Reicht der Puffer für Sende-Audio über VPN?
 - Icom über LAN (gewünscht am 25.12.2026 für IC-7851, IC-7800 und IC-7300 mk1): noch nicht begonnen. IC-7851 und IC-7800 (ab Firmware 3.00) haben den Server eingebaut, der IC-7300 mk1 hat keinen Netzwerkanschluss und braucht einen PC am USB. Quellen: `~/knowledge/proto/civ.md`. Eigenes Netzwerkprotokoll mit Anmeldung statt CI-V über USB; Modelle klären, Protokoll recherchieren, Kennwort nie einchecken.
 - Echter FlexRadio (6400, 6600, 8400, 8600) als Gerät in SDR-Nanny, ohne dass eine Funktion fehlt: Plan in `.claude/context/flex-proxy-plan.md`. Stufe 0 (Durchreichen und Aufzeichnen, `flex/relay.go`) ist gebaut und am Emulator „Rimu“ geprüft, noch nicht mit AetherSDR und nicht an einem echten Flex. Danach: eigene Empfänger als RX-Antennen am Flex.
-- **Nächste Aufgabe (Wunsch 27.12.2026): ein OpenWebRX-Port für alle anderen Empfänger**, damit Mithörer nur einen Browser brauchen. Noch nicht begonnen; Ausgangslage und Fragen an den Nutzer in `.claude/context/owrx-ports-plan.md`.
+- OpenWebRX-Port für alle Empfänger (Wunsch 27.12.2026, gebaut am selben Tag, noch nicht veröffentlicht; `flex/bridgeown.go`): ein Port (8063) und ein Schalter `openwebrx-server` für alle, gestreamt wird der in AetherSDR gewählte Empfänger. Entscheidungen in `.claude/context/bridge-plan.md`. Geprüft nur an Simulatoren und Nachbauten, nicht mit echten Geräten und nicht mit dem Webclient von OpenWebRX.
 - Mithörer hören das Senden (`flex/onair.go`, `listen-along`, ab Werk an, gebaut 27.12.2026, noch nicht veröffentlicht): Ton und Taste aus AetherSDR werden für Hörer über Web-888 und OpenWebRX kopiert, am Senden ändert sich nichts. Geprüft nur mit Nachbauten. Am echten FlexRadio klären: ob es beim TUNE `transmit tune=1` meldet, ob es bei CW-Text zwischen den Wörtern auf Empfang geht, ob es nach `xmit 0` den Rest eines Textes verwirft und ob es beim Senden DAX-IQ schickt.
 - Vor der nächsten Veröffentlichung: `test/nanny.py`, `test/client.py`, `test/kiwi.py` in WSL auf einem ruhigen PC wiederholen. Am 27.12.2026 zu wenige Abtastwerte je Sekunde und CW-Abweichungen von 8 bis 14 ms (erlaubt 8); der Stand davor scheiterte im direkten Vergleich ebenso, der PC war ausgelastet. Alles andere aus `test.ps1` war grün.
-- Bridge-Modus (Wunsch 26.12.2026): das durchgereichte FlexRadio auf einem echten OpenWebRX-Port, es folgt dem Panadapter von AetherSDR. Gebaut in 3.13.0 (`flexradio-bridge`, Port 8063), geprüft mit dem Emulator „Rimu“, der eigenen Browserseite und dem Webclient von OpenWebRX; noch nicht mit AetherSDR und nicht an einem echten Flex. Was nur dort zu klären ist: `.claude/context/bridge-plan.md`.
+- Bridge-Modus (Wunsch 26.12.2026): das durchgereichte FlexRadio auf einem echten OpenWebRX-Port, es folgt dem Panadapter von AetherSDR. Gebaut in 3.13.0 (`flexradio-bridge`, seit 27.12.2026 `openwebrx-server`, Port 8063), geprüft mit dem Emulator „Rimu“, der eigenen Browserseite und dem Webclient von OpenWebRX; noch nicht mit AetherSDR und nicht an einem echten Flex. Was nur dort zu klären ist: `.claude/context/bridge-plan.md`.
 - OpenWebRX von der Weltkarte läuft weiter über Port 8074 und einen Eintrag in AetherSDR; es könnte wie die KiwiSDR eine echte RX-Antenne werden.
 - WDSP wurde erwogen und zurückgestellt: C-Code, bräuchte eine DLL; Nutzen höchstens beim Modulator des SunSDR.
 
@@ -187,7 +187,7 @@ python3 test/client.py; python3 test/kiwi.py
 
 Unter Linux läuft das Programm nur mit `-sim` und dem SunSDR; die USB-Treiber gibt es nur für Windows.
 
-Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite, RX888), 4994 (echtes FlexRadio), 8064 bis 8072 (Web-888 der anderen Empfänger und Transceiver), 8074 ff. (OpenWebRX), 8063 (FlexRadio als OpenWebRX), UDP 50001 und 50002 (SunSDR, einstellbar). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
+Ports: TCP 4992, UDP 4991 bis 4993, TCP 8073 (Statusseite, RX888), 4994 (echtes FlexRadio), 8064 bis 8072 (Web-888 der anderen Empfänger und Transceiver), 8074 ff. (OpenWebRX), 8063 (OpenWebRX für Mithörer, der gerade gewählte Empfänger), UDP 50001 und 50002 (SunSDR, einstellbar). Das Flex-Protokoll kennt kein Passwort: nie ins Internet öffnen, nur über VPN.
 
 Vorschlag für den Anfang: `git init`, alles einchecken, `fertig/` ausnehmen.
 

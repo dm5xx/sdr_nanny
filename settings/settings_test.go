@@ -96,3 +96,11 @@ func TestDisableUnknown(t *testing.T) {
 		t.Errorf("file is now\n%s", f.Text())
 	}
 }
+
+// TestRenamed: a file of version 3.13 goes on working, and is written with the new names.
+func TestRenamed(t *testing.T) {
+	f := Parse("flexradio-bridge = true # für andere\nflexradio-bridge-port = 9000\n")
+	if v := f.Values(); v["openwebrx-server"] != "true" || v["openwebrx-server-port"] != "9000" || len(v) != 2 {
+		t.Errorf("%v", v)
+	}
+}

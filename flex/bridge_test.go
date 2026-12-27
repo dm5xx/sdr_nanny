@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -254,9 +255,9 @@ func newBridge(t *testing.T) *bridgeRig {
 	s := New(Config{Name: "T", IP: "127.0.0.1", ListenAlong: true})
 	s.udp, _ = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	x.b = &Bridge{Name: "Flex <b>", Users: 2}
-	x.r = &Relay{Radio: x.f.ln.Addr().String(), Bridge: x.b}
-	x.b.Relay = x.r
+	x.r = &Relay{Radio: x.f.ln.Addr().String()}
 	s.AddRelay(x.r)
+	s.AddBridge(x.b)
 	close(x.r.open)
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -690,12 +691,13 @@ func TestListenerNonsense(t *testing.T) {
 		`{"type":"dspcontrol","params":{"mod":"wfm","offset_freq":95999}}`, `{"type":"dspcontrol","action":"start"}`} {
 		l.command([]byte(m))
 	}
+	from := &tap{new(atomic.Uint64), new(atomic.Bool)}
 	x := make([]complex64, 512)
 	for i := range x {
 		x[i] = complex(rand.Float32()-.5, rand.Float32()-.5)
 	}
 	for i := range 2000 {
-		l.feed(x, len(x), 192e3, 7e6, i%100 == 0)
+		l.feed(from, x, len(x), 192e3, 7e6, i%100 == 0)
 		l.look(make([]byte, 10))
 	}
 	res := l.res

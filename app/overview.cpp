@@ -32,7 +32,6 @@ FlexCard::FlexCard() : Card(tr("Echtes FlexRadio")) {
     top->addWidget(online = new Pill);
     box->addWidget(state = label({}, "small", true));
     box->addWidget(text = label({}, "small", true));
-    box->addWidget(bridge = label({}, "small", true));
 }
 
 void FlexCard::show(const QJsonObject &f) {
@@ -41,11 +40,21 @@ void FlexCard::show(const QJsonObject &f) {
     state->setText(f["State"].toString());
     text->setText(on ? tr("In AetherSDR als zweites Radio „%1“ wählen. Es kann dort alles, was es auch direkt kann, auch senden; es gelten die Grenzen des Geräts.").arg(f["Entry"].toString()) : QString());
     text->setVisible(on);
-    const QJsonObject b = f["Bridge"].toObject(); // the same radio as an OpenWebRX
-    const int port = b["Port"].toInt();
-    bridge->setText(port ? tr("OpenWebRX: http://dieser-Rechner:%1, Hörer: %2. %3").arg(port).arg(b["Listeners"].toInt()).arg(b["State"].toString())
-                         : tr("OpenWebRX: %1").arg(b["State"].toString()));
-    bridge->setVisible(!b.isEmpty());
+}
+
+BridgeCard::BridgeCard() : Card(tr("OpenWebRX für Mithörer")) {
+    top->addWidget(online = new Pill);
+    box->addWidget(text = label({}, "small", true));
+    text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    box->addWidget(state = label({}, "small", true));
+}
+
+void BridgeCard::show(const QJsonObject &b) {
+    const int port = b["Port"].toInt(), n = b["Listeners"].toInt();
+    online->set(n ? tr("%1 Hörer").arg(n) : tr("niemand hört zu"), n ? Pill::Good : Pill::Neutral);
+    text->setText(tr("Im Browser: http://dieser-Rechner:%1. Zu hören ist der Empfänger, der in AetherSDR gewählt ist.").arg(port));
+    text->setVisible(port);
+    state->setText(b["State"].toString());
 }
 
 SourceCard::SourceCard(const QJsonObject &s) : Card(s["Name"].toString()) {
@@ -305,6 +314,8 @@ Overview::Overview() {
     v->addStretch();
     left->addWidget(flexCard = new FlexCard);
     flexCard->hide();
+    left->addWidget(bridgeCard = new BridgeCard);
+    bridgeCard->hide();
     left->addStretch();
     right->addLayout(trxBox = new QVBoxLayout);
     trxBox->setSpacing(16);
@@ -322,6 +333,7 @@ Overview::Overview() {
 
 void Overview::clear(const QString &error, const QString &fix) {
     flexCard->hide();
+    bridgeCard->hide();
     noticeFix->setText(fix);
     flush();
     qDeleteAll(sources);
@@ -353,6 +365,8 @@ void Overview::show(const QJsonObject &info, const QJsonArray &slices) {
     }
     flexCard->setVisible(info["Flex"].isObject());
     flexCard->show(info["Flex"].toObject());
+    bridgeCard->setVisible(info["Bridge"].isObject());
+    bridgeCard->show(info["Bridge"].toObject());
     showTRX(info["TRX"].toArray());
     showSlices(slices);
     showClients(info["Clients"].toArray());

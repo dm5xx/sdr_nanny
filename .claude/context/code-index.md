@@ -140,6 +140,14 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - iqLink: send, line, status, choose, steer, used, streaming, create, speed, bind, unbind, drop, leave, receive
 - iqData: samples
 
+### flex/bridgeown.go
+- types: spot, bandWish, owrxBand, tap
+- funcs: known
+- Server: AddBridge
+- Source: steerable, section
+- Bridge: spot, ears, show, play, still, playSamples, playDirect
+- listener: radio, heard
+
 ### flex/cw.go
 - types: cwEdge, cwChar, keyer, cwClock
 - funcs: logf, newKeyer
@@ -193,8 +201,9 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 ### flex/owrxserver.go
 - types: owrxMode, listener
 - funcs: owrxModeOf, newListener, startAt, loud, packSpectrum
-- Bridge: handler, serve
-- listener: tell, value, write, command, apply, feed, audio, look
+- Bridge: handler, serve, choose
+- listener: tell, value, write, at, middle, moveTo, command, apply, feed, audio, look
+- bridgeView: unit, profiles
 - imaCodec: code
 
 ### flex/pan.go
@@ -379,7 +388,7 @@ Package sdrplay drives RSP receivers through SDRplay's API 3 service.
 ### settings/file.go
 Package settings describes the options of SDR-Nanny for the window and edits sdr-nanny.conf without losing the comments in it.
 - types: File
-- funcs: Parse, Load, split, line, blocked, Normal
+- funcs: Parse, Name, Load, split, line, blocked, Normal
 - File: Values, Set, Unset, Unknown, Disable, eachUnknown, Text, Save, Apply
 
 ### sim/iq.go
@@ -477,6 +486,7 @@ Package update looks for a newer release on the web server, checks its signature
 - dsp/stretch_test.go
 - flex/aether_test.go
 - flex/bridge_test.go
+- flex/bridgeown_test.go
 - flex/direct_test.go
 - flex/kiwi_test.go
 - flex/level_test.go

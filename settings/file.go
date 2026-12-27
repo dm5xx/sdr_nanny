@@ -20,7 +20,24 @@ func Parse(text string) *File {
 	if text == "" {
 		return &File{}
 	}
-	return &File{lines: strings.Split(text, "\n")}
+	f := &File{lines: strings.Split(text, "\n")}
+	for i, l := range f.lines {
+		if k, v, c, ok := split(l); ok && Name(k) != k {
+			f.lines[i] = line(Name(k), v, c)
+		}
+	}
+	return f
+}
+
+// renamed are options of version 3.13 that have another name now.
+var renamed = map[string]string{"flexradio-bridge": "openwebrx-server", "flexradio-bridge-port": "openwebrx-server-port", "flexradio-bridge-users": "openwebrx-server-users"}
+
+// Name is the present name of an option.
+func Name(key string) string {
+	if n := renamed[key]; n != "" {
+		return n
+	}
+	return key
 }
 
 // Load reads a file; a missing one is empty.

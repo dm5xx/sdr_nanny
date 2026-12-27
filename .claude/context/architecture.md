@@ -8,8 +8,9 @@ PTT) -> `rig/` (FTDX10 CAT, Icom CI-V, CW line, `sound/` for audio) or `sunsdr/`
 `main.go` is the composition root (flags = keys of `sdr-nanny.conf`). `web.go` + `web.html`: status page, `GET /api/info`,
 `POST /api/gain`; the same port serves the RX888 in the Web-888/KiwiSDR protocol (`flex/kiwi.go`), other receivers and the transceivers with a waterfall on fixed ports below it (`serveFace`). A transceiver follows its latest listener (`Source.follower`) only while no slice leads it.
 A real FlexRadio is passed on by `flex/relay.go` (TCP 4994, see `flex-proxy-plan.md`): one `relaySession` per client with its own UDP socket; `Relay.datagram` takes the client's packets out of our ports 4991 and 4993 first. `Server.mu` may be held when `Relay.mu` is taken, never the reverse. `Relay.Owed` reports a radio that did not confirm receive.
-With `flexradio-bridge` the same radio is an OpenWebRX server, too (`flex/bridge.go`, `flex/owrxserver.go`, see `bridge-plan.md`): DAX IQ over a connection of its own, following the pan of the
-relayed AetherSDR; complex 192 kHz goes past the wideband path (`dsp/iq.go`). Locks: `Relay.mu` before `Bridge.mu`; `listener.mu` stands alone.
+With `openwebrx-server` one port (8063) is an OpenWebRX server for the receiver in use (`flex/bridge.go`, `flex/bridgeown.go`, `flex/owrxserver.go`, see `bridge-plan.md`). `Bridge.spot` chooses: active slice of ours, else the relayed
+FlexRadio (DAX IQ over a connection of its own, `link`), else a Web-888 guest, else a receiver the listeners may move. Samples of ours: one `dsp.Channel` as wide as the pan (up to 960 kHz), then as complex samples past the wideband path (`dsp/iq.go`);
+a transceiver: listeners are `Source.guests` with `port` set. Locks: `Server.mu` before `Relay.mu` and `Bridge.mu`; `listener.mu` stands alone. Everything of `spot` runs in the goroutine of `Bridge.Run`.
 Their listeners are `Source.guests`: like slices they move the window of a tuner; a waterfall alone never takes it from a listener (`look`). `flex/owrx.go` translates OpenWebRX.
 
 Switched on or not: every device has a switch option (`toggle` in `devices.go`, three states). Unset means on if its connection is
