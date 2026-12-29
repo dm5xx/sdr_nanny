@@ -63,6 +63,7 @@ func (s *Server) panLoop(p *pan) {
 	var src *Source
 	var zoom *dsp.ZoomSpec
 	wasOwn := false
+	var lay overlay
 	defer func() {
 		if src != nil {
 			src.wb.Remove(zoom.Ch)
@@ -74,7 +75,8 @@ func (s *Server) panLoop(p *pan) {
 		c, span, lo, hi, w, h := p.center, p.span, p.minDB, p.maxDB, p.xpix, p.ypix
 		nsrc := p.src
 		fps, avg, rate := p.fps, p.avg, p.wfRate
-		self := s.selfView(nsrc)
+		self, air := s.selfView(nsrc), s.onAir()
+		drawn := s.drawn(air)
 		s.mu.Unlock()
 		if nsrc != src {
 			if src != nil {
@@ -110,9 +112,6 @@ func (s *Server) panLoop(p *pan) {
 			wfN = 0
 		}
 		own := self != nil && self.Transmitted(c, span, db)
-		if own != wasOwn {
-			smooth, wfN, wasOwn = nil, 0, own
-		}
 		if own {
 			zoom.Idle()
 		} else if src.direct != nil {
@@ -141,6 +140,11 @@ func (s *Server) panLoop(p *pan) {
 		}
 		if own {
 			cal = float32(hi - ownTop)
+		} else if self == nil {
+			lay.over(&s.air, air, drawn, c, span, db, float32(hi-ownTop)-cal)
+		}
+		if now := afresh(own, self == nil && air != nil); now != wasOwn {
+			smooth, wfN, wasOwn = nil, 0, now
 		}
 		if c-base != lastC || span != lastS {
 			smooth, wfN = nil, 0

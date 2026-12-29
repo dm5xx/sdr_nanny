@@ -12,6 +12,9 @@ const (
 	ownStale = 500 * time.Millisecond // older samples are no signal any more
 )
 
+// OwnSamples is what one spectrum takes.
+const OwnSamples = ownN
+
 // OwnSpec is the spectrum of the samples handed to a transmitter.
 type OwnSpec struct {
 	fs   float64

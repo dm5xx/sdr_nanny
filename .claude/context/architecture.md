@@ -89,6 +89,11 @@ never touched. Tried again right before installing (engine `-version`, window `-
 - Own signal in the panadapter (`flex/pan.go` `SelfView`, `dsp/ownspec.go`): the SunSDR sends no samples while keyed, so pans on its own receiver show
   the spectrum of the samples handed to it, full scale 10 dB below the top of the pan (relative, not dBm). Display only: audio, S-meter and DAX stay silent.
   AetherSDR makes its waterfall rows from it if `show_tx_in_waterfall=1` (`Server.hideTx`, on at start). `OwnSpec.Write` must never wait for a renderer: the transmit loop has 5 ms a packet.
+- Own signal of the other transmitters (`flex/ownsignal.go`, user wish 2026-12-29): laid over what the pan's receiver delivers. From the samples in `Server.air` (runs also with
+  `listen-along` off, then only listeners get nothing); keyed at the radio there are none: a line in CW, else a block as wide as the transmit filter, height = measured power, 100 W = full scale.
+  Nothing is drawn in split / with TX clarifier (`Aside`) or if the transmit slice is on another radio.
+- CW and the wattmeter: `RM5` polled five times a second meets a dit or a gap (recorded 2026-12-29: seconds of 0 W at fast dits). `Server.shown` holds the peak 1.5 s, for the display only;
+  SWR protection and levelling take the readings themselves.
 - Listening along (`flex/onair.go`, `listen-along`, on by default, user wish 2026-12-26): transmit audio (`txPacket`, TUNE) and key (`TRX.key`) are copied into `Server.air`, for the real FlexRadio read from
   what passes the relay (`relayAir`: Opus/DAX packets, `cw key`, `cwx`; macros stored in the radio are not known). Each Web-888/OpenWebRX listener's receiver takes it instead of its samples (`dsp.Receiver.Own`, AGC of its own), 100 ms late,
   only if it falls into his filter and only once something has come through here: with the microphone at the radio he hears what he heard before. AetherSDR's slices never get it (echo). `airing.mu` is the innermost lock.

@@ -25,17 +25,20 @@ const (
 )
 
 type airing struct {
-	off bool // fixed before Run
+	off bool // nobody listens along; fixed before Run
 
-	mu   sync.Mutex // the innermost lock
-	by   any        // who transmits, or did
-	on   bool
-	hz   float64
-	mode string
-	mark float64
-	gen  int // counts transmissions
-	end  time.Time
-	live bool // anything has come through here: with the microphone at the radio nothing does
+	mu    sync.Mutex // the innermost lock
+	by    any        // who transmits, or did
+	on    bool
+	hz    float64
+	mode  string
+	mark  float64
+	gen   int // counts transmissions
+	end   time.Time
+	since time.Time // when it began
+	fed   time.Time // of the last audio
+	got   bool      // anything has come in this transmission
+	live  bool      // anything has come through here: with the microphone at the radio nothing does
 
 	buf []complex64 // ring, beside the carrier
 	wr  int64
@@ -82,9 +85,6 @@ func (o *airing) cw() bool { return strings.HasPrefix(o.mode, "CW") }
 
 // start: the transmitter of by is on the air.
 func (o *airing) start(by any, hz float64, mode string, mark float64) {
-	if o.off {
-		return
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.on {
@@ -103,11 +103,11 @@ func (o *airing) start(by any, hz float64, mode string, mark float64) {
 			o.buf = make([]complex64, 1<<15)
 		}
 	}
-	o.on, o.down, o.skew = true, false, 0
+	o.on, o.down, o.skew, o.since = true, false, 0, now
 	if !o.cw() {
 		o.edges = nil
 	}
-	if len(o.edges) > 0 {
+	if o.got = len(o.edges) > 0; o.got {
 		if d := now.Sub(o.edges[0].at); d > 0 { // the rhythm has waited for the transmitter
 			o.skew = d
 			o.next = o.next.Add(d)
@@ -163,15 +163,12 @@ func (o *airing) stop(by any) {
 
 // audio takes 48 kHz of what by transmits, full scale = 1.
 func (o *airing) audio(by any, x []float32) {
-	if o.off {
-		return
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.on || o.by != by || o.cw() {
 		return
 	}
-	o.live = true
+	o.live, o.got, o.fed = true, true, time.Now()
 	a := o.half.Run(x)
 	switch o.mode {
 	case "AM", "SAM":
@@ -212,9 +209,6 @@ func (o *airing) put(v complex64) { o.buf[o.wr&int64(len(o.buf)-1)] = v; o.wr++ 
 
 // key takes an edge of by's key. It may lie ahead, and come before the transmitter is on.
 func (o *airing) key(by any, down bool, at time.Time) {
-	if o.off {
-		return
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.on && (o.by != by || !o.cw()) || !o.on && !down && len(o.edges) == 0 {
@@ -243,6 +237,7 @@ func (o *airing) edge(at time.Time, down bool) {
 	}
 	o.edges = append(o.edges, cwEdge{at, down})
 	if o.on {
+		o.got = true
 		now := time.Now()
 		o.wake(now)
 		o.extend(now)
@@ -260,9 +255,6 @@ func (o *airing) wake(now time.Time) {
 
 // text is Morse code the radio makes itself.
 func (o *airing) text(by any, s string, dit time.Duration) {
-	if o.off {
-		return
-	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.on && (o.by != by || !o.cw()) {

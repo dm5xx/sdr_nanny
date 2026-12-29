@@ -192,6 +192,14 @@ Package firmware carries the FX3 firmware image that is uploaded to the RX888 at
 - relaySession: airSlice, airStatus, airCommand, airHand, airPacket
 - airSlice: freq
 
+### flex/ownsignal.go
+- types: drawnSignal, aside, overlay
+- funcs: afresh
+- airing: recent, silent
+- Server: onAir, drawn
+- drawnSignal: render
+- overlay: over
+
 ### flex/owrx.go
 - types: OWRX, owrxSess, imaCodec
 - OWRX: wsURL, get, put, Handler, sound, waterfall
@@ -283,8 +291,8 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 - upsampler: run
 
 ### flex/txmeter.go
-- types: Wattmeter, vu
-- Server: hasWattmeter, hasALC
+- types: Wattmeter, peak, vu
+- Server: hasWattmeter, hasALC, shown
 - session: defineTXMeters, txMeters
 - vu: add, read
 
@@ -317,7 +325,7 @@ Package rig drives a transceiver that follows the transmit slice.
 ### rig/ftdx10tx.go
 - types: txBPF
 - funcs: asideOf, nextPair
-- FTDX10: lookAside, isAside, ready, Controls, SetControl, Effect, tickBPF
+- FTDX10: lookAside, isAside, Aside, ready, Controls, SetControl, Effect, tickBPF
 
 ### rig/icom.go
 - types: IcomModel, civMode, guard, civPort, Icom
@@ -508,6 +516,7 @@ Package update looks for a newer release on the web server, checks its signature
 - flex/level_test.go
 - flex/live_test.go
 - flex/onair_test.go
+- flex/ownsignal_test.go
 - flex/owrx_test.go
 - flex/pan_test.go
 - flex/relay_test.go

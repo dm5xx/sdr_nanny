@@ -69,6 +69,9 @@ func (r *FTDX10) lookAside(p io.ReadWriter) error {
 
 func (r *FTDX10) isAside() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.aside != "" }
 
+// Aside tells that the radio, keyed by its operator, transmits somewhere else than on the dial.
+func (r *FTDX10) Aside() bool { return r.isAside() }
+
 // asideOf reads one answer; "" is fine, false not an answer.
 func asideOf(cmd, a string) (why string, ok bool) {
 	const no = " – Senden gesperrt, bitte am Gerät ausschalten"

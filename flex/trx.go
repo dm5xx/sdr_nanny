@@ -42,6 +42,7 @@ type TRX struct {
 	swrHigh int       // readings above the limit in this transmission
 	swrAt   time.Time // the reading looked at last
 	swrLock float64   // the SWR that locked it, 0 = not locked
+	top     peak      // of this transmission in CW, for the display
 
 	remote bool // only the listening half of a Remote; not among Server.trxs
 }
@@ -285,6 +286,7 @@ func (t *TRX) Keyed(on bool) {
 		return // another one is transmitting
 	}
 	s.txOn.Store(on)
+	t.top = peak{}
 	if s.hand = nil; on && s.txT == nil {
 		s.hand = t
 	}

@@ -203,7 +203,8 @@ Die Seite „Weltkarte“ zeigt die öffentlichen KiwiSDR, Web-888 und OpenWebRX
 
 ## Was nicht geht
 
-- Leistung und SWR in AetherSDR gibt es beim SunSDR und beim FTDX10 (dort Näherungswerte aus seinen Anzeigen), bei Icom bitte am Gerät ablesen. Die ALC-Anzeige gibt es nur beim FTDX10; sie zeigt den Ausschlag seines ALC-Instruments, die dB-Zahlen darunter gelten nicht. VOX gibt es nicht.
+- **Eigenes Signal im Panorama:** Beim Senden liegt das eigene Signal als Kurve über dem Empfang. Kommt der Ton oder die Taste vom PC (AetherSDR, WSJT-X), ist es das gesendete Audio, nicht das echte HF-Signal. Tastest du am FTDX10 selbst, ist es nur angedeutet: in CW eine Linie, sonst eine Fläche in Breite des Sendefilters, die Höhe folgt der Leistung.
+- Leistung und SWR in AetherSDR gibt es beim SunSDR und beim FTDX10 (dort Näherungswerte aus seinen Anzeigen), bei Icom bitte am Gerät ablesen. Die ALC-Anzeige gibt es nur beim FTDX10; sie zeigt Prozent der ALC-Zone am Gerät, in CW hält die Leistung kurz den Spitzenwert, die dB-Zahlen darunter gelten nicht. VOX gibt es nicht.
 - **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.
