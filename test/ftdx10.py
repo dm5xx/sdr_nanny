@@ -29,7 +29,7 @@ class Radio:
                 elif c == "PC": out = "PC%03d" % s.pc
                 elif c.startswith("PC"): s.pc = int(c[2:])
                 elif c.startswith("EX") and len(c) == 8: out = c + s.ex[c[2:]] if c[2:] in s.ex else "?"
-                elif c in ("RM4", "RM5", "RM6"): out = c + {"RM4": "000000", "RM5": "147000", "RM6": "052000"}[c]
+                elif c in ("RM4", "RM5", "RM6"): out = c + {"RM4": "000000", "RM5": "150000", "RM6": "052000"}[c]
                 elif c in s.ctl: out = c + s.ctl[c]
                 elif c == "ID": out = "ID0761"
                 elif c.startswith("FA"): s.fa = int(c[2:])

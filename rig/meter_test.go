@@ -7,20 +7,20 @@ import (
 )
 
 func TestFTDX10Output(t *testing.T) {
-	f := &fakeYaesu{hz: 7100000, mode: "1", rm: [2]int{147, 52}, alc: 51}
+	f := &fakeYaesu{hz: 7100000, mode: "1", rm: [2]int{150, 52}, alc: 10}
 	r, wait, events := startYaesu(t, f)
 	if _, _, _, ok := r.Output(); ok {
 		t.Error("Messwert beim Empfang")
 	}
 	r.PTT(true)
 	wait("Messwert", func() bool { w, s, _, ok := r.Output(); return ok && w == 50 && s == 1.5 })
-	if a, ok := r.ALC(); !ok || a != .2 {
+	if a, ok := r.ALC(); !ok || a != 10./43 {
 		t.Errorf("ALC %v %v", a, ok)
 	}
 	f.with(func() { f.alc = -1 }) // power and SWR stay
 	wait("ohne ALC", func() bool { _, ok := r.ALC(); w, _, _, o := r.Output(); return !ok && o && w == 50 })
-	f.with(func() { f.alc = 102 }) // one lost answer is not the end
-	wait("ALC wieder da", func() bool { a, ok := r.ALC(); return ok && a == .4 })
+	f.with(func() { f.alc = 60 }) // one lost answer is not the end
+	wait("ALC wieder da", func() bool { a, ok := r.ALC(); return ok && a == 1 })
 	f.with(func() { f.rm = [2]int{5, 200} }) // a pause in speech
 	wait("ohne Leistung kein SWR", func() bool { w, s, _, ok := r.Output(); return ok && w < 1 && s == 0 })
 	r.PTT(false)
@@ -60,7 +60,7 @@ func TestFTDX10NoOutput(t *testing.T) {
 }
 
 func TestMeterPoints(t *testing.T) {
-	for _, c := range [][3]float64{{0, 0, 1}, {27, 5, 1.2077}, {205, 100, 4.508}, {255, 100, 25}} {
+	for _, c := range [][3]float64{{0, 0, 1}, {38, 5.3, 1.3385}, {207, 100, 4.5397}, {255, 100, 25}} {
 		if w, s := scale(yaesuWatts, c[0]), scale(yaesuSWR, c[0]); w != c[1] || math.Abs(s-c[2]) > .01 {
 			t.Errorf("%v: %v W, SWR %v", c[0], w, s)
 		}

@@ -9,14 +9,19 @@ import (
 )
 
 // The FTDX10's own meters while it transmits. CAT Operation Reference Manual: RM4 = ALC, RM5 = PO, RM6 = SWR,
-// answer P1, three digits 0 to 255, "000". The manual gives no scale: these points are the
-// ones measured by users of Hamlib (rigs/yaesu/ftdx10.h; the SWR at an FTDX101D).
+// answer P1, three digits 0 to 255, "000". The manual gives no scale. Power: measured with a
+// wattmeter at an FTDX10 (7 MHz, CW, 2026-12-29). SWR: points of Hamlib users at an FTDX101D (rigs/yaesu/ftdx10.h),
+// compared with our own radio only up to 1.2.
 var (
-	yaesuWatts = [][2]float64{{0, 0}, {27, 5}, {94, 25}, {147, 50}, {176, 75}, {205, 100}}
+	yaesuWatts = [][2]float64{{0, 0}, {38, 5.3}, {56, 10}, {87, 20.2}, {150, 50}, {207, 100}}
 	yaesuSWR   = [][2]float64{{0, 1}, {26, 1.2}, {52, 1.5}, {89, 2}, {126, 3}, {173, 4}, {236, 5}, {255, 25}}
 )
 
 const noMeterHint = "Das Gerät meldet Leistung und SWR nicht – der SWR-Schutz ist ohne Wirkung"
+
+// yaesuALC is the raw value at the right end of the ALC zone. At our FTDX10 27 was read as half the zone (CW) and
+// 25 as 60 % (SSB), so it lies between 42 and 54; 43 is what another program uses.
+const yaesuALC = 43
 
 const enoughWatts = 2 // below it the SWR means nothing, as in the pauses of speech
 
@@ -96,7 +101,7 @@ func (r *FTDX10) readOutput(p io.ReadWriter, misses *int) error {
 			return err
 		}
 		if v, e := strconv.Atoi(a[:min(3, len(a))]); err == nil && e == nil {
-			o.alc, r.noALC = float64(v)/255, 0
+			o.alc, r.noALC = min(1, float64(v)/yaesuALC), 0
 		} else {
 			r.noALC++
 		}
