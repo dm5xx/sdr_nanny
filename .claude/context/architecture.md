@@ -119,6 +119,8 @@ Airspy HF+ / Discovery (USB, `airspyhf.dll` + libusb loaded at run time, `airspy
 
 ## Domain rules (user requirements, UEBERGABE.md §1)
 
+No OmniRig, for any transceiver (user decision 2026-12-29): loggers share the radio through AetherSDR's CAT server, that solves several programs on one COM port.
+
 One program, one configuration, one radio in AetherSDR; AetherSDR stays unmodified; all receive antennas are off while
 transmitting; a device that is off is simply missing; everything up to 6 m. The Flex protocol has no password: never
 expose it to the internet, VPN only.
