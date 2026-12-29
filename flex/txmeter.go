@@ -61,11 +61,15 @@ func (x *session) defineTXMeters() {
 // txMeters are the values for one client now; the caller holds Server.mu.
 func (x *session) txMeters() (m []meterVal) {
 	s := x.s
+	t := s.txT
+	if t == nil {
+		t = s.hand
+	}
 	if s.hasWattmeter() {
 		if !s.txOn.Load() {
 			m = append(m, meterVal{meterPower, 0}) // 0 dBm is what a FlexRadio reports without a carrier
-		} else if s.txT != nil {
-			if w, ok := s.txT.rig.(Wattmeter); ok {
+		} else if t != nil {
+			if w, ok := t.rig.(Wattmeter); ok {
 				if p, swr, _, ok := w.Output(); ok {
 					m = append(m, meterVal{meterPower, max(0, 10*math.Log10(max(p, 1e-3)*1000))})
 					if swr >= 1 { // else nothing: the client then takes it as absent
@@ -77,8 +81,8 @@ func (x *session) txMeters() (m []meterVal) {
 	}
 	if s.hasALC() {
 		v := 0.0
-		if s.txOn.Load() && s.txT != nil {
-			if r, ok := s.txT.rig.(ALCMeter); ok {
+		if s.txOn.Load() && t != nil {
+			if r, ok := t.rig.(ALCMeter); ok {
 				if a, ok := r.ALC(); ok {
 					v = 100 * a
 				}

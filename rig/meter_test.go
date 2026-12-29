@@ -59,6 +59,18 @@ func TestFTDX10NoOutput(t *testing.T) {
 	}
 }
 
+// Keyed at the radio: meters that failed in one transmission are asked again in the next.
+func TestFTDX10OutputByHand(t *testing.T) {
+	f := &fakeYaesu{hz: 7100000, mode: "3", rm: [2]int{56, 0}, rmNo: "?"}
+	r, wait, events := startYaesu(t, f)
+	f.with(func() { f.tx = 2 })
+	wait("gibt auf", func() bool { return len(r.Hints()) == 1 })
+	f.with(func() { f.tx = 0 })
+	wait("Empfang", func() bool { e := events(); return len(e) > 0 && e[len(e)-1] == "false" })
+	f.with(func() { f.rmNo, f.tx = "", 2 })
+	wait("Messwert", func() bool { w, _, _, ok := r.Output(); return ok && w == 10 && len(r.Hints()) == 0 })
+}
+
 func TestMeterPoints(t *testing.T) {
 	for _, c := range [][3]float64{{0, 0, 1}, {38, 5.3, 1.3385}, {207, 100, 4.5397}, {255, 100, 25}} {
 		if w, s := scale(yaesuWatts, c[0]), scale(yaesuSWR, c[0]); w != c[1] || math.Abs(s-c[2]) > .01 {

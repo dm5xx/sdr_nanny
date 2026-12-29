@@ -101,7 +101,7 @@ never touched. Tried again right before installing (engine `-version`, window `-
   of a rig; a control nobody has is answered with its true state. `miclevel` is ignored with the PC microphone: AetherSDR levels that itself.
 - XIT (`TRX.offset`, all transmitters): only `Follow` gets the offset, the slice stays; a dial turned at the radio is taken back by it. Refused while the slice listens on the same radio's own receiver (one dial).
 - TX filter of the FTDX10: menu TX BPF SEL, the only menu item the program writes, only when the user moves the control and never while transmitting; five fixed pairs, one item each for SSB, AM and digital modes.
-- ALC gauge: meter `ALC` in percent of the ALC zone of the radio's own meter (`RM4`, full at raw 43, not 255: `yaesuALC`), for an `ALCMeter`.
+- ALC gauge: meter `ALC` in percent of the ALC zone of the radio's own meter (`RM4`, full at raw 43, not 255: `yaesuALC`), for an `ALCMeter`. A radio keyed by its operator (`Server.hand`) shows its meters, too; SWR protection and levelling stay with `txT`.
 - TUNE and ATU (`flex/tune.go`): TUNE is an ordinary transmission (tone through the audio path, key in CW), 15 s, power restored only after
   `Keyed(false)`, and owed by the driver until the radio has it, over a lost link and the program end (`PowerAfter`, `rig.leave`). `atuOf` blocks every key until the driver
   reports `Keyed(false)`, which every `AntennaTuner(true)` must end in, also one taken back. VOX stays refused on purpose.

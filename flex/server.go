@@ -78,6 +78,7 @@ type Server struct {
 	atuOf    *atuRun  // its antenna tuner is working
 	level    *levelling
 	txT      *TRX // which transceiver is keyed
+	hand     *TRX // which one its operator keyed at the radio: only for the meters, nothing is controlled
 	tail     int  // counts key changes
 	ending   int  // the tail value whose release is under way
 	txOn     atomic.Bool

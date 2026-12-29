@@ -285,6 +285,9 @@ func (t *TRX) Keyed(on bool) {
 		return // another one is transmitting
 	}
 	s.txOn.Store(on)
+	if s.hand = nil; on && s.txT == nil {
+		s.hand = t
+	}
 	if l := s.txSlice(); on && l != nil && l.trx == t {
 		for _, o := range s.trxs {
 			if o != t && s.txT == t { // keyed by hand, and not yet reported back

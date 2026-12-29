@@ -749,6 +749,9 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 		r.mu.Lock()
 		ending := !keyedAt.IsZero() && !r.key // that comes first
 		r.mu.Unlock()
+		if !now {
+			misses = 0 // the next transmission, also one keyed at the radio, asks again
+		}
 		if now && !ending && tuner.IsZero() {
 			if err = r.readOutput(p, &misses); err != nil {
 				return err

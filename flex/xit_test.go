@@ -98,6 +98,29 @@ func TestALCMeter(t *testing.T) {
 	s.txOn.Store(false)
 }
 
+// Keyed at the radio itself: the meters show it, too.
+func TestMetersKeyedByHand(t *testing.T) {
+	s, x, trx, _, _ := tuneServer("CW")
+	trx.rig = &xitRig{alc: .5}
+	trx.Keyed(true)
+	if v := meterOf(x.txMeters(), meterALC); v*128 != 50 || s.txT != nil {
+		t.Fatal(v*128, s.txT)
+	}
+	trx.Keyed(false)
+	if v := meterOf(x.txMeters(), meterALC); v != 0 || s.hand != nil {
+		t.Fatal("nach dem Senden:", v)
+	}
+	trx.rig = &wattRig{w: 10, swr: 1.5, ok: true}
+	trx.Keyed(true)
+	if p, swr := meterOf(x.txMeters(), meterPower), meterOf(x.txMeters(), meterSWR); p != 40 || swr != 1.5 {
+		t.Fatal("10 W sind 40 dBm:", p, swr)
+	}
+	trx.Keyed(false)
+	if p := meterOf(x.txMeters(), meterPower); p != 0 {
+		t.Fatal("nach dem Senden:", p)
+	}
+}
+
 // AetherSDR always sends both edges.
 func TestFilterEdges(t *testing.T) {
 	_, x, trx, _, _ := tuneServer("USB")
