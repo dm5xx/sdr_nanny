@@ -316,7 +316,7 @@ func define(fs *flag.FlagSet) *program {
 			receivers = receivers || airspys[i].on.or(false)
 		}
 		for i := range icoms {
-			receivers = receivers || *icoms[i].rx != ""
+			receivers = receivers || icoms[i].receives()
 		}
 		if !receivers {
 			return errNoReceiver
@@ -493,7 +493,7 @@ func define(fs *flag.FlagSet) *program {
 		}
 		real := !*simulate || *ftdx != "" || *sun != ""
 		for i := range icoms {
-			real = real || *icoms[i].port != ""
+			real = real || icoms[i].used()
 		}
 		if real { // a pure simulation computes a lot and has no device whose samples could get lost
 			raisePriority()

@@ -124,8 +124,10 @@ QWidget *SettingsPage::editor(const QJsonObject &f) {
         connect(l, &Level::moved, this, [this, key](int v) { set(key, QString::number(v)); });
         return l;
     }
-    if (kind == Text && options.isEmpty()) {
+    if ((kind == Text || kind == Secret) && options.isEmpty()) {
         auto e = new QLineEdit(now);
+        if (kind == Secret)
+            e->setEchoMode(QLineEdit::Password);
         e->setFixedWidth(280);
         e->setPlaceholderText(tr("nicht gesetzt"));
         connect(e, &QLineEdit::textChanged, this, [this, key](const QString &s) { set(key, s.trimmed()); });

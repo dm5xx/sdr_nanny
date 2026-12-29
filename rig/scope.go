@@ -29,6 +29,7 @@ type IcomRX struct {
 	Trim   float64       // dB, for S-meter and scope
 	Online func(on bool) // called when the radio comes and goes
 	key    string        // prefix of the settings
+	lan    bool          // connected over the network
 	points int           // of a scope line, 0 = the radio sends none
 	max    float64       // highest frequency
 	state  func() string // the transceiver's
@@ -50,7 +51,7 @@ type IcomRX struct {
 
 // Receive makes the radio a receiver, too. Call it before Run.
 func (r *Icom) Receive() *IcomRX {
-	r.RX = &IcomRX{key: strings.ToLower(r.Model.Name), points: r.Model.scope, max: r.Model.MaxHz, state: r.State, level: -140, pitch: 600}
+	r.RX = &IcomRX{lan: r.LAN != nil, key: strings.ToLower(r.Model.Name), points: r.Model.scope, max: r.Model.MaxHz, state: r.State, level: -140, pitch: 600}
 	return r.RX
 }
 
@@ -209,7 +210,9 @@ func (o *scopeRun) tick(b *civBus, s *IcomRX, n int) error {
 			}
 		}
 		if err != nil {
-			o.hint = fmt.Sprintf(scopeHint, s.key)
+			if o.hint = fmt.Sprintf(scopeHint, s.key); s.lan {
+				o.hint = "Das Gerät gibt über das Netzwerk keine Spektrumdaten aus, der Wasserfall bleibt leer"
+			}
 			if soft(err) {
 				return nil
 			}

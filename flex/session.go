@@ -75,6 +75,8 @@ type slice struct {
 	dax    int
 	rit    bool
 	ritHz  float64
+	xit    bool // the transmitter is xitHz beside the slice
+	xitHz  float64
 	name   string                // A, B, ... fixed at creation, as on a real radio
 	filt   map[string][2]float64 // remembered per mode
 	extra  map[string]string     // settings we only echo
@@ -314,8 +316,18 @@ func (x *session) command(seq, cmd string) {
 			if v, ok := num(m["tunepower"]); ok {
 				x.tunePwr = min(max(int(v), 1), 100)
 			}
+			var was map[string]int
+			if t := s.txTRX(); t != nil {
+				was = t.controls(x.mic == "PC")
+			}
 			for _, c := range mapped {
 				if v, ok := num(m[c.set]); ok {
+					// Both edges come together; the one not moved must not undo the other at a radio with fixed pairs.
+					if c.set == FilterLow || c.set == FilterHigh {
+						if o, has := was[c.set]; has && o == int(v) {
+							continue
+						}
+					}
 					if t := s.txTRX(); t != nil && t.up {
 						t.control(x.mic == "PC", c.set, int(v))
 					}
@@ -844,7 +856,7 @@ func (l *slice) apply() {
 	}
 	if l.tx && l.trx != nil {
 		l.trx.led = l // so that tickTRX notices when another one takes over
-		l.trx.rig.Follow(l.p.Freq, l.p.Mode)
+		l.trx.follow(l)
 	}
 	// It may listen on one radio and transmit on another.
 	if t := l.src.trx; t != nil && !(l.tx && l.trx == t) && l.sess.s.leader(t) == l {
@@ -1074,6 +1086,12 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 			}
 		case "rit_freq":
 			l.ritHz = min(max(n, -99999), 99999)
+		case "xit_on":
+			if ok = true; !on || l.canXIT() {
+				l.xit = on
+			}
+		case "xit_freq":
+			l.xitHz = min(max(n, -99999), 99999)
 		case "rtty_mark":
 			if ok {
 				l.p.Mark = min(max(n, 100), 6000)
@@ -1120,9 +1138,10 @@ func (x *session) slice(f []string) (code int, body string, after []func()) {
 					after = append(after, p.report)
 				}
 			}
-			changed = append(changed, "RF_frequency", "ant_list", "nb", "rit_on")
+			changed = append(changed, "RF_frequency", "ant_list", "nb", "rit_on", "xit_on")
 		case "txant", "tx_ant":
 			k, ok = "txant", false
+			changed = append(changed, "xit_on")
 			for _, t := range s.trxs {
 				if t.Name == v && !s.txOn.Load() {
 					l.trx, ok = t, true
@@ -1221,7 +1240,7 @@ func (l *slice) report(keys ...string) {
 		{"nr", fmt.Sprint(b2i(p.NR))}, {"nr_level", fmt.Sprintf("%.0f", p.NRLevel)},
 		{"anf", fmt.Sprint(b2i(p.ANF))}, {"anf_level", fmt.Sprintf("%.0f", p.ANFLevel)},
 		{"rit_on", fmt.Sprint(b2i(l.rit && l.src.hasRIT()))}, {"rit_freq", fmt.Sprintf("%.0f", l.ritHz)},
-		{"xit_on", "0"}, {"xit_freq", "0"}, {"dax", fmt.Sprint(l.dax)},
+		{"xit_on", fmt.Sprint(b2i(l.xit && l.canXIT()))}, {"xit_freq", fmt.Sprintf("%.0f", l.xitHz)}, {"dax", fmt.Sprint(l.dax)},
 		{"rtty_mark", fmt.Sprintf("%.0f", p.Mark)}, {"rtty_shift", "170"}, {"digu_offset", "1500"}, {"digl_offset", "2210"},
 		{"rxant", l.src.antenna()}, {"txant", l.trx.name()}, {"ant_list", l.sess.s.antennas(l.src.antenna())}, {"tx_ant_list", l.sess.s.txAntennas(l.trx)},
 		{"step", "100"}, {"step_list", "1,10,50,100,500,1000,2000,3000"}, {"lock", "0"}, {"mode_list", modeList},

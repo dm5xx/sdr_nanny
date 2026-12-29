@@ -31,7 +31,7 @@ signals:
     void discard();
 
 private:
-    enum Kind { Text, Switch, Choice, Serial, Output, Input }; // settings.Kind
+    enum Kind { Text, Switch, Choice, Serial, Output, Input, Secret }; // settings.Kind
     QWidget *group(const QJsonObject &g);
     QWidget *editor(const QJsonObject &field);
     void set(const QString &key, const QString &value);

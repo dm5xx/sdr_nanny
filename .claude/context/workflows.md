@@ -16,6 +16,7 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 | Against the real internet | `KIWI_LIVE=<url> go test ./flex -run TestLive -v`; `DIRECTORY_LIVE=1 go test ./directory -v`; `AIRSPYHF_DLL=<folder> go test ./airspyhf -run Library -v` | skipped without the variable |
 | Logo and icon | `node tools/gen_logo.js` | draws `app/logo.png` and `app/sdr-nanny.ico` from `app/logo.svg` and `app/icon.svg`; needs `web-tests/node_modules` |
 | Map data | `python tools/gen_map.py ne_50m_admin_0_countries.geojson` | writes `app/world.bin` |
+| FTDX10 meter scales | `powershell -ExecutionPolicy Bypass -File tools\ftdx10_meters.ps1 -Port COMx` | only asks, never keys: the operator transmits at the radio; no other program may use the port; `-Simulate` without a radio; one CSV line per transmission in Documents |
 | Real SunSDR, receive only | `SDR_NANNY_SUNSDR=<ip>:<port>:<data port> go test ./sunsdr -run TestLive -v -count=1` | 20 s; no other program may use the radio |
 | Pictures of the map | `SDR_NANNY_DIRECTORY=<Parts as JSON> SDR_NANNY_SHOTS=<dir> test_app looksLikeAMap` | also prints ms per picture |
 
@@ -49,3 +50,4 @@ Go 1.27.5 (Windows: winget `GoLang.Go`; WSL Debian: `/usr/local/go`). PowerShell
 - Test targets (user decision 2026-12-25): internet receivers (OpenWebRX, KiwiSDR/Web-888) are tested against real
   servers; everything on USB or in the local network (RX888, SDRplay, FTDX10, SunSDR) against simulators, because no
   hardware is available here. Server addresses are passed on the command line, never committed.
+- `test/nanny.py` in WSL sometimes fails on "ohne Aussetzer" or CW timing: audio holes in 5 of 10 runs of commit 89d62de and 3 of 10 after it (2026-12-29). Run it again before looking for a bug.

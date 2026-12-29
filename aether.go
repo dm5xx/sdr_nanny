@@ -36,7 +36,7 @@ func aetherDevices() []aetherDevice {
 		l = append(l, only("Airspy", m.Name, m.Key, m.Antenna))
 	}
 	l = append(l, aetherDevice{"Internet", "KiwiSDR und Web-888", "", nil, flex.DeviceMappings(flex.InternetReceiver, nil)},
-		aetherDevice{"Yaesu", "FTDX10", "ftdx10-on", nil, flex.DeviceMappings(flex.NoReception, &flex.Offer{Rig: &rig.FTDX10{}, Controls: rig.ControlNames, Mic: true})})
+		aetherDevice{"Yaesu", "FTDX10", "ftdx10-on", nil, flex.DeviceMappings(flex.NoReception, &flex.Offer{Rig: &rig.FTDX10{}, Controls: rig.YaesuControls, Mic: true})})
 	sun := sunsdr.New("")
 	var controls []string
 	for k := range sun.Controls() {

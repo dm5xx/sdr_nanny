@@ -12,6 +12,7 @@ const (
 	meterMicPeak = 2 // dBFS
 	meterMic     = 3 // dBFS, average
 	meterSWR     = 4 // as a ratio
+	meterALC     = 5 // percent of the radio's meter
 
 	quiet = -100.0 // dBFS, no audio
 )
@@ -31,6 +32,15 @@ func (s *Server) hasWattmeter() bool {
 	return false
 }
 
+func (s *Server) hasALC() bool {
+	for _, t := range s.trxs {
+		if _, ok := t.rig.(ALCMeter); ok && t.TX {
+			return true
+		}
+	}
+	return false
+}
+
 func (x *session) defineTXMeters() {
 	def := func(i int, src, name, unit, low, hi, desc string) {
 		x.status("meter %d.src=%s#%d.num=0#%d.nam=%s#%d.unit=%s#%d.low=%s#%d.hi=%s#%d.desc=%s#", i, src, i, i, name, i, unit, i, low, i, hi, i, desc)
@@ -38,6 +48,9 @@ func (x *session) defineTXMeters() {
 	if x.s.hasWattmeter() {
 		def(meterPower, "TX-", "FWDPWR", "dBm", "0.0", "50.0", "RF Power Forward")
 		def(meterSWR, "TX-", "SWR", "SWR", "1.0", "999.0", "RF SWR")
+	}
+	if x.s.hasALC() {
+		def(meterALC, "TX-", "ALC", "Percent", "0.0", "100.0", "ALC")
 	}
 	if x.s.hasMic() {
 		def(meterMicPeak, "COD-", "MICPEAK", "dBFS", "-150.0", "20.0", "Signal strength of MIC output peak")
@@ -61,6 +74,17 @@ func (x *session) txMeters() (m []meterVal) {
 				}
 			}
 		}
+	}
+	if s.hasALC() {
+		v := 0.0
+		if s.txOn.Load() && s.txT != nil {
+			if r, ok := s.txT.rig.(ALCMeter); ok {
+				if a, ok := r.ALC(); ok {
+					v = 100 * a
+				}
+			}
+		}
+		m = append(m, meterVal{meterALC, v / 128}) // percent go out unscaled, meters multiplies by 128
 	}
 	if s.hasMic() {
 		peak, mean := quiet, quiet

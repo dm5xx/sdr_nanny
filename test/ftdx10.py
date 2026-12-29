@@ -20,9 +20,11 @@ class Radio:
             except OSError: return
             while b";" in buf:
                 c, buf = buf.split(b";", 1); c = c.decode(); out = None
-                if c not in ("FA", "MD0", "TX", "PC", "RM4", "RM5", "RM6") and c not in s.ctl: s.log.append((time.time(), c))
+                if c not in ("FA", "MD0", "TX", "PC", "RM4", "RM5", "RM6", "ST", "FT", "IF") and c not in s.ctl: s.log.append((time.time(), c))
                 if c == "FA": out = "FA%09d" % s.fa
                 elif c == "MD0": out = "MD0" + s.md
+                elif c in ("ST", "FT"): out = c + "0"
+                elif c == "IF": out = "IF001%09d+000000%s00000" % (s.fa, s.md)
                 elif c == "TX": out = "TX%d" % s.tx
                 elif c == "PC": out = "PC%03d" % s.pc
                 elif c.startswith("PC"): s.pc = int(c[2:])

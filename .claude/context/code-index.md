@@ -19,7 +19,7 @@
 
 ### icom.go
 - types: icomFlags
-- icomFlags: define, check, attach
+- icomFlags: define, used, receives, check, attach
 
 ### main.go
 Command rx888flex turns an RX888 mk2 on USB into a FlexRadio on the network, so AetherSDR can use it
@@ -264,7 +264,8 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 ### flex/trx.go
 - types: Rig, Driver, TRX
 - Server: AddTRX, SetAudio, SetDrive, txSlice, txTRX, leader, canTX, hasMic, defaultTRX, txAntennas, interlocks, rejoin, key, unkey, release, cwMode, tickTRX
-- TRX: SetRig, SetMic, levelled, follow, name, Ready, arrive, Changed, Keyed
+- TRX: SetRig, SetMic, levelled, follow, offset, name, Ready, arrive, Changed, Keyed
+- slice: canXIT
 
 ### flex/tune.go
 - types: AutoTuner, PowerKeeper, tuning, atuRun
@@ -283,7 +284,7 @@ Package flex makes a wideband receiver look like a FlexRadio on the network: dis
 
 ### flex/txmeter.go
 - types: Wattmeter, vu
-- Server: hasWattmeter
+- Server: hasWattmeter, hasALC
 - session: defineTXMeters, txMeters
 - vu: add, read
 
@@ -313,12 +314,27 @@ Package rig drives a transceiver that follows the transmit slice.
 - funcs: ask, dial
 - FTDX10: kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, check, Online, Dial, State, Run, unkey, Owed, inPlace, session
 
+### rig/ftdx10tx.go
+- types: txBPF
+- funcs: asideOf, nextPair
+- FTDX10: lookAside, isAside, ready, Controls, SetControl, Effect, tickBPF
+
 ### rig/icom.go
 - types: IcomModel, civMode, guard, civPort, Icom
 - funcs: sameMode, guards, hasData
 - guard: ask
 - Icom: say, kick, Follow, PTT, Key, Power, PowerAfter, SetPower, AntennaTuner, tickControls, Hints, Online, Dial, State, check, openLine, closeLine, Run, Owed, quiet, bus, unkey, poll, setMode, inPlace, session
 - IcomModel: HasScope
+
+### rig/icomlan.go
+- types: lanItems, IcomLAN, sentLAN, lanStream, lanConn, noLine
+- funcs: lanCode, dialLAN
+- IcomModel: HasLAN
+- Icom: checkLAN
+- IcomLAN: Write, Reset, State, resting, say, Record, frame, heard, open
+- lanStream: port, pack, plain, send, again, loop, house, packet, order, drain, expire
+- lanConn: fail, missing, ask, tend, reply, setID, request, openCIV, gate, said, sound, play, Read, Write, command, receive, Line, Close
+- noLine: Set, Close
 
 ### rig/meter.go
 - types: output
@@ -501,8 +517,11 @@ Package update looks for a newer release on the web server, checks its signature
 - flex/swr_test.go
 - flex/tune_test.go
 - flex/txmeter_test.go
+- flex/xit_test.go
 - rig/ftdx10_test.go
+- rig/ftdx10tx_test.go
 - rig/icom_test.go
+- rig/icomlan_test.go
 - rig/meter_test.go
 - rig/scope_test.go
 - rig/serial_windows_test.go

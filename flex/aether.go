@@ -88,6 +88,7 @@ type Offer struct {
 	Rig      Rig      // may be one without a connection: only its abilities count
 	Controls []string // names of the Mapper it answers to
 	Mic      bool     // takes audio from the computer
+	Own      bool     // its own receiver is in use, too
 }
 
 func (o Offer) has(name string) bool { return slices.Contains(o.Controls, name) }
@@ -140,8 +141,17 @@ func TransmitMappings(o Offer) (l []MappingInfo) {
 	} else {
 		add(Nowhere, "SWR- und Leistungsanzeige", "bitte am Gerät ablesen", "tx/Forward power gauge", "tx/SWR gauge")
 	}
-	add(Nowhere, "Kompressions- und ALC-Anzeige", "wird nicht gemessen, die ALC bitte am Gerät ablesen", "pcw/Compression gauge", "pcw/ALC gauge*")
-	add(Nowhere, "XIT", "Sendeversatz gibt es nicht; dafür Split benutzen", "rx/XIT*")
+	if _, ok := o.Rig.(ALCMeter); ok {
+		add(InAether, "ALC-Anzeige", "Ausschlag des ALC-Instruments am Gerät: links kein, rechts voller Ausschlag, die dB-Zahlen gelten nicht", "pcw/ALC gauge*")
+	} else {
+		add(Nowhere, "ALC-Anzeige", "wird nicht gemessen, bitte am Gerät ablesen", "pcw/ALC gauge*")
+	}
+	add(Nowhere, "Kompressionsanzeige", "wird nicht gemessen", "pcw/Compression gauge")
+	if o.Own {
+		add(InAether, "XIT", "verstimmt nur das Senden; nicht möglich, wenn der Slice auch mit diesem Gerät empfängt, dafür Split benutzen", "rx/XIT*")
+	} else {
+		add(InAether, "XIT", "verstimmt nur das Senden", "rx/XIT*")
+	}
 	add(Nowhere, "VOX", "mit Absicht aus: Das Gerät würde ohne Zeitgrenze und Frequenzprüfung senden", "phone/VOX*")
 	add(Nowhere, "DEXP, AM Carrier", "gibt es am Gerät nicht als Fernsteuerbefehl", "phone/AM carrier level", "phone/Downward expander", "phone/DEXP threshold")
 	add(Nowhere, "Mic Boost, Bias, ACC", "Schalter der Mikrofonbuchse eines Flex", "pcw/Accessory mic input")
@@ -174,7 +184,9 @@ func DeviceMappings(r Reception, tx *Offer) []MappingInfo {
 	if tx == nil {
 		return append(l, other(TransmitMappings(Offer{}), "Senden: das Gerät ist nur Empfänger, gesendet wird mit der TX-Antenne des Slices")...)
 	}
-	return append(l, TransmitMappings(*tx)...)
+	o := *tx
+	o.Own = r == OwnReceiver
+	return append(l, TransmitMappings(o)...)
 }
 
 // lack is the true state of a switch nobody here has.
@@ -186,7 +198,6 @@ type lack struct {
 // lacking are the switches of a slice or panadapter that AetherSDR offers for a Flex and nobody here has. Echoing them, as
 // everything else unknown, would show them as working.
 var lacking = map[string]lack{
-	"xit_on": {"xit_on", "0", false}, "xit_freq": {"xit_freq", "0", false},
 	"nrl": {"nrl", "0", false}, "lms_nr": {"nrl", "0", false}, "nrs": {"nrs", "0", false}, "speex_nr": {"nrs", "0", false},
 	"rnn": {"rnn", "0", false}, "rnnoise": {"rnn", "0", false}, "nrf": {"nrf", "0", false},
 	"anfl": {"anfl", "0", false}, "lms_anf": {"anfl", "0", false}, "anft": {"anft", "0", false}, "apf": {"apf", "0", false},

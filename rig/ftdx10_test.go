@@ -38,6 +38,9 @@ type fakeYaesu struct {
 	when map[string]time.Time // last command of each kind: FA, TX0, TX1, PC, AC002
 
 	keepsTuning bool // whatever it is told
+
+	st, ft, clar string            // split, transmitting VFO, clarifier as in IF; "" = off, "?" = refused, "-" = silent
+	ex           map[string]string // menu; nil: silent
 }
 
 func (f *fakeYaesu) Close() error { return nil }
@@ -80,6 +83,31 @@ func (f *fakeYaesu) Write(b []byte) (int, error) {
 	switch {
 	case c == "FA":
 		ans(fmt.Sprintf("%09d", f.hz))
+	case c == "ST" || c == "FT" || c == "IF":
+		v := map[string]string{"ST": f.st, "FT": f.ft, "IF": f.clar}[c]
+		switch {
+		case v == "?":
+			f.out = append(f.out, "?;"...)
+		case v == "-":
+		case c == "IF":
+			if v == "" {
+				v = "+000000"
+			}
+			ans(fmt.Sprintf("001%09d%s%s00000", f.hz, v, f.mode))
+		case v == "":
+			ans("0")
+		default:
+			ans(v)
+		}
+	case f.ex != nil && len(c) == 8 && c[:2] == "EX":
+		if v := f.ex[c[2:]]; v != "" {
+			ans(v)
+		} else {
+			f.out = append(f.out, "?;"...)
+		}
+	case f.ex != nil && len(c) == 9 && c[:2] == "EX":
+		f.ex[c[2:8]] = c[8:]
+		f.log = append(f.log, c)
 	case c == "MD0":
 		ans(f.mode)
 	case c == "TX":
@@ -363,6 +391,9 @@ func TestFTDX10TransmitsOnlyOnTheSlice(t *testing.T) {
 		"Drehknopf":       func(f *fakeYaesu, _ *FTDX10) { f.with(func() { f.hz = 7150000 }) },
 		"Betriebsart":     func(f *fakeYaesu, _ *FTDX10) { f.with(func() { f.mode = "2" }) },
 		"nimmt nichts an": func(f *fakeYaesu, r *FTDX10) { f.with(func() { f.deaf = true }); r.Follow(14200000, "LSB") },
+		"Split":           func(f *fakeYaesu, _ *FTDX10) { f.with(func() { f.st = "1" }) },
+		"VFO-B":           func(f *fakeYaesu, _ *FTDX10) { f.with(func() { f.ft = "1" }) },
+		"TX CLAR":         func(f *fakeYaesu, _ *FTDX10) { f.with(func() { f.clar = "-012001" }) },
 		"Slice woanders":  func(_ *fakeYaesu, r *FTDX10) { r.Follow(145e6, "LSB") },
 	} {
 		t.Run(name, func(t *testing.T) {

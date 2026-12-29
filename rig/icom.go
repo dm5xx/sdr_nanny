@@ -31,6 +31,7 @@ type IcomModel struct {
 	usbAF     int  // level of that audio
 	scope     int  // points of a spectrum line, 0 = none over CI-V
 	HasUSBKey bool // the CAT port has a line for CW
+	lan       lanItems
 }
 
 var IcomModels = []IcomModel{
@@ -38,8 +39,10 @@ var IcomModels = []IcomModel{
 	{Name: "IC7110", Addr: 0xBA, MaxHz: 74.8e6, usbSend: 130, usbKey: 131, modOff: 127, modData: 128, modUSB: 1, timeOut: 43, usbIF: 111, usbAF: 112, scope: 475, HasUSBKey: true},
 	{Name: "IC7610", Addr: 0x98, MaxHz: 60e6, usbSend: 95, usbKey: 96, modOff: 91, modData: 92, modUSB: 3, timeOut: 31, usbIF: 80, usbAF: 82, scope: 689, HasUSBKey: true},
 	{Name: "IC7760", Addr: 0xB2, MaxHz: 60e6, usbSend: 133, usbKey: 134, modOff: 129, modData: 130, modUSB: 1, timeOut: 56, usbIF: 103, usbAF: 105, scope: 689, HasUSBKey: true},
-	{Name: "IC7851", Addr: 0x8E, MaxHz: 60e6, usbSend: 160, usbKey: 161, modOff: 63, modData: 64, modUSB: 8, timeOut: 111, usbIF: 50, usbAF: 52, scope: 689, HasUSBKey: true},
-	{Name: "IC7800", Addr: 0x6A, MaxHz: 60e6},
+	{Name: "IC7851", Addr: 0x8E, MaxHz: 60e6, usbSend: 160, usbKey: 161, modOff: 63, modData: 64, modUSB: 8, timeOut: 111, usbIF: 50, usbAF: 52, scope: 689, HasUSBKey: true,
+		lan: lanItems{modOff: 63, modData: 64, mod: 9, timeOut: 111, af: 56, stereo: true}},
+	{Name: "IC7800", Addr: 0x6A, MaxHz: 60e6,
+		lan: lanItems{modOff: 31, modData: 32, mod: 8, timeOut: 200, rxRate: 214, txRate: 218, txOn: 217}}, // firmware 3.00 or later
 }
 
 type civMode struct {
@@ -117,6 +120,7 @@ type Icom struct {
 	TXLimit time.Duration // longest single transmission
 	CW      string        // "DTR" or "RTS" of the CAT port, or another port whose DTR keys
 	WantUSB bool          // the audio goes to the radio's USB sound card
+	LAN     *IcomLAN      // instead of Port, and of the sound card
 	Changed func(hz float64, mode string)
 	Keyed   func(on bool)
 	RX      *IcomRX // see Receive; nil = transmit only
@@ -363,10 +367,12 @@ func (r *Icom) check(b *civBus) error {
 		return int(d[0])
 	}
 	m := r.Model
-	if item(m.usbSend) > 0 {
+	if r.LAN != nil {
+		h = r.checkLAN(item)
+	} else if item(m.usbSend) > 0 {
 		h = append(h, "USB SEND ist nicht OFF – das Gerät könnte schon beim Öffnen der Schnittstelle senden, bitte auf OFF stellen")
 	}
-	if r.TX {
+	if r.TX && r.LAN == nil {
 		if r.WantUSB {
 			if v := item(m.modOff); v >= 0 && v != int(m.modUSB) {
 				h = append(h, "Der MOD-Eingang für DATA OFF steht nicht auf USB – ohne das kein PC-Mikrofon in SSB, AM und FM")
@@ -384,7 +390,7 @@ func (r *Icom) check(b *civBus) error {
 			h = append(h, "Der Time-Out Timer ist aus – bitte einschalten, er beendet das Senden, wenn der PC abstürzt")
 		}
 	}
-	if r.RX != nil {
+	if r.RX != nil && r.LAN == nil {
 		if item(m.usbIF) == 1 {
 			h = append(h, "Der Ausgang AF/IF zu USB steht auf IF – für den Empfangston auf AF stellen")
 		}
@@ -457,6 +463,20 @@ func (r *Icom) Run(stop <-chan struct{}) {
 	if r.wake == nil {
 		r.wake = make(chan struct{}, 1)
 	}
+	if r.LAN != nil {
+		r.Port, r.Baud = r.LAN.Addr, 115200
+		r.LAN.Stereo = r.Model.lan.stereo
+		if r.open == nil {
+			r.open = func(string, int) (civPort, error) {
+				select {
+				case <-stop: // the last chance to switch to receive, the program does not wait for long
+					return r.LAN.open(nil, 3*time.Second)
+				default:
+					return r.LAN.open(stop, 6*time.Second)
+				}
+			}
+		}
+	}
 	if r.open == nil {
 		r.open = openCIV
 	}
@@ -504,6 +524,10 @@ func (r *Icom) Run(stop <-chan struct{}) {
 		if r.owed && err != nil {
 			r.say("ACHTUNG: Verbindung beim Senden verloren – am Gerät nachsehen, ob es noch sendet")
 		}
+		pause := 3 * time.Second
+		if r.Owed() { // it may be transmitting
+			pause /= 6
+		}
 		select {
 		case <-stop:
 			if r.Owed() { // the last chance
@@ -513,7 +537,7 @@ func (r *Icom) Run(stop <-chan struct{}) {
 				}
 			}
 			return
-		case <-time.After(3 * time.Second):
+		case <-time.After(pause):
 		}
 	}
 }

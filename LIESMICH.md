@@ -66,7 +66,9 @@ Das Programm liest die SSB-, CW- und Zeit-Einstellung und zeigt in der Übersich
 - **Empfänger schützen:** RX888 und SDRplay vertragen keine Sendeleistung. Ihre Antennen müssen beim Senden sicher abgetrennt sein.
 - An der Dummy-Load mit kleiner Leistung anfangen. `ftdx10-audio-gain` und RPORT GAIN so weit verringern, dass die ALC im erlaubten Bereich bleibt. Die USB-Soundkarte des FTDX10 verzerrt sonst.
 
-Vor jedem Tasten liest das Programm Frequenz und Betriebsart am FTDX10 nach und sendet nur, wenn sie zum Slice passen. SPLIT und Clarifier (TX) prüft es nicht; beide am Gerät ausschalten.
+Vor jedem Tasten liest das Programm Frequenz und Betriebsart am FTDX10 nach und sendet nur, wenn sie zum Slice passen. Ist am Gerät SPLIT oder TX CLAR an oder sendet es mit VFO-B, bleibt das Senden gesperrt; die Karte in der Übersicht nennt den Grund. Für Split nimmst du in AetherSDR einen zweiten Slice, für einen kleinen Versatz XIT.
+
+Die Regler „Low Cut“ und „High Cut“ in AetherSDR stellen den Sendefilter des FTDX10 (Menü TX BPF SEL): fünf feste Breiten von 50–3050 bis 400–2600 Hz, getrennt für SSB, AM und Digimodes. Das ist die einzige Menü-Einstellung, die das Programm verstellt, und nur, wenn du den Regler bewegst.
 
 Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-limit` überschritten ist, AetherSDR sich trennt oder 4 s verstummt, und beim Beenden. Stürzt der PC ab, kann nur das Gerät sich noch abschalten; deshalb den TX TIME OUT TIMER einschalten.
 
@@ -74,7 +76,7 @@ Auf Empfang schaltet das Programm von selbst, wenn die Sendedauer `ftdx10-tx-lim
 
 **Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Eingebunden sind sie wie der FTDX10: Das Gerät folgt dem Slice, der das TX trägt, wenn dort seine TX-Antenne gewählt ist, und der Slice folgt dem Drehknopf. Wasserfall und Ton des Icom selbst: siehe nächster Abschnitt. `ic7300 = COM…` bindet das Gerät ein, `ic7300-tx = true` gibt das Senden frei (entsprechend `ic7110…`, `ic7610…`, `ic7760…`, `ic7851…` und `ic7800…`). Die Leistung ist in Prozent.
 
-Beim **IC-7110** stammen alle Angaben aus Icoms vorläufiger Anleitung, das Gerät ist noch nicht im Handel; eingebunden ist es bis 74,8 MHz, 2 m und 70 cm nicht. Auch eine Relaisablage (DUP) sperrt dort das Senden, gemeldet als „SPLIT ist an“. Beim **IC-7760** hängt der PC am USB-Anschluss des Bedienteils.
+Beim **IC-7110** stammen alle Angaben aus Icoms vorläufiger Anleitung, das Gerät ist noch nicht im Handel; eingebunden ist es bis 74,8 MHz, 2 m und 70 cm nicht. Auch eine Relaisablage (DUP) sperrt dort das Senden, gemeldet als „SPLIT ist an“. Beim **IC-7760** hängt der PC am USB-Anschluss des Bedienteils. **IC-7851** und **IC-7800** gehen auch über das Netzwerk, siehe unten.
 
 | Einstellung am Gerät | alle außer IC-7800 | IC-7800 |
 |---|---|---|
@@ -98,10 +100,39 @@ Das Programm liest (außer beim IC-7800) diese Einstellungen und zeigt in der Ü
 | AF/IF-Ausgang zu USB | AF, Pegel nicht 0 |
 
 - **Nur eine Frequenz:** Das Gerät folgt dem Slice mit dem TX, wenn der über den Icom sendet, sonst dem aktiven Slice auf seiner RX-Antenne. Weitere Slices auf dieser Antenne sind stumm, wenn sie nicht auf derselben Frequenz stehen.
-- **Wasserfall:** höchstens 1 MHz breit, um die Frequenz des Geräts. Das Programm schaltet dafür das Spektrum am Gerät ein und stellt dessen Spanne passend zum Panadapter, solange es im CENTER-Modus läuft. Beim Beenden schaltet es die Datenausgabe wieder ab, die Spanne bleibt. Der IC-7800 liefert keine Spektrumdaten, dort bleibt der Wasserfall leer.
+- **Wasserfall:** höchstens 1 MHz breit, um die Frequenz des Geräts. Das Programm schaltet dafür das Spektrum am Gerät ein und stellt dessen Spanne passend zum Panadapter, solange es im CENTER-Modus läuft. Beim Beenden schaltet es die Datenausgabe wieder ab, die Spanne bleibt. Der IC-7800 liefert nach unserem Kenntnisstand keine Spektrumdaten, dort bleibt der Wasserfall leer.
 - **Pegel:** Das S-Meter kommt vom Gerät. Die Höhe des Wasserfalls ist geschätzt, denn das Gerät schickt nur ein Bild; `ic7300-trim` verschiebt beides.
 - **Ton:** Filter, NR, Notch, AGC und Squelch in AetherSDR wirken zusätzlich zu denen des Geräts. Der Störaustaster (NB) und RIT in AetherSDR wirken nicht, dafür die Bedienung am Gerät benutzen. Beim Senden ist die Antenne stumm.
-- **IC-7800:** Er hat keine USB-Soundkarte. Bei `ic7800-rx` die Soundkarte angeben, an der sein NF-Ausgang hängt.
+- **IC-7800:** Er hat keine USB-Soundkarte. Ohne Netzwerk bei `ic7800-rx` die Soundkarte angeben, an der sein NF-Ausgang hängt.
+
+## IC-7851 und IC-7800 über das Netzwerk
+
+**Noch nie an einem echten Gerät erprobt**, nur an einem nachgebauten. Beide haben einen Netzwerk-Server eingebaut (der IC-7800 ab Firmware 3.00). Statt USB oder RS-232 genügt dann das Netzwerkkabel: Steuerung, Empfangston und Sende-Audio laufen darüber, beim IC-7851 auch der Wasserfall. Das Gerät ist damit immer auch RX-Antenne. Beide Geräte können gleichzeitig laufen.
+
+```
+ic7851-lan          = 192.168.1.50   # IP-Adresse des Geräts
+ic7851-lan-user     = nanny          # wie im Gerät unter Network User
+ic7851-lan-password = geheim         # steht lesbar in dieser Datei
+```
+
+Beim IC-7800 entsprechend `ic7800-lan…`. Schnittstelle, CI-V-Rate und Soundkarten (`…-rx`, `…-audio`) gelten dann nicht. Senden muss wie sonst mit `ic7851-tx = true` freigegeben werden.
+
+| Einstellung am Gerät (Set-Menü „Others“ und „Level“) | IC-7851 | IC-7800 |
+|---|---|---|
+| Network Control | ON | ON |
+| Network User und Kennwort | eintragen | eintragen |
+| UDP-Ports | 50001 bis 50003 lassen | 50001 bis 50003 lassen |
+| Höchste Abtastrate für Empfangston und für Modulation | – | beide auf **48 kHz** (ab Werk 16 und 8 kHz) |
+| Sende-Audio aus dem Netzwerk | – | ON |
+| MOD-Eingang für DATA OFF und DATA1 | LAN | LAN |
+| AF/IF-Ausgang zum LAN | AF | – |
+| Time-Out Timer | z. B. 5 Minuten | z. B. 5 Minuten |
+
+- **Danach das Gerät neu starten**, vorher gelten die Netzwerkeinstellungen nicht.
+- **Nur ein Programm:** Solange SDR-Nanny verbunden ist, kommt kein anderes (RS-BA1, wfview, AetherSDR direkt) ans Gerät, und umgekehrt.
+- **CW:** Über das Netzwerk gibt es keine Tastleitung. `…-cw` braucht eine eigene Schnittstelle an der Tastenbuchse, sonst geht CW nur mit der Taste am Gerät.
+- **Fällt das Netzwerk beim Senden aus**, erreicht kein Befehl mehr das Gerät. Dann beendet nur sein Time-Out Timer das Senden, deshalb unbedingt einschalten.
+- **Nur im eigenen Netz benutzen:** Kennwort und Ton sind nicht verschlüsselt, das Kennwort ist nur verschleiert.
 
 ## Senden mit dem SunSDR2 PRO
 
@@ -172,7 +203,7 @@ Die Seite „Weltkarte“ zeigt die öffentlichen KiwiSDR, Web-888 und OpenWebRX
 
 ## Was nicht geht
 
-- Leistung und SWR in AetherSDR gibt es beim SunSDR und beim FTDX10 (dort Näherungswerte aus seinen Anzeigen), bei Icom bitte am Gerät ablesen. ALC-Anzeige und VOX gibt es nicht.
+- Leistung und SWR in AetherSDR gibt es beim SunSDR und beim FTDX10 (dort Näherungswerte aus seinen Anzeigen), bei Icom bitte am Gerät ablesen. Die ALC-Anzeige gibt es nur beim FTDX10; sie zeigt den Ausschlag seines ALC-Instruments, die dB-Zahlen darunter gelten nicht. VOX gibt es nicht.
 - **Spiegelempfang am RX888:** Starke Signale zwischen 30,7 und etwa 60 MHz erscheinen gespiegelt im Kurzwellenbereich. Abhilfe: 30-MHz-Tiefpass oder `rx888-6m = true`.
 - DAX-IQ, TNF-Notches, NRL/NRS/RNN/NRF und APF im „Radio“. NB, NR und ANF arbeiten, die Filter von AetherSDR selbst ebenfalls.
 - SmartLink. Über das Internet geht es mit einem VPN.

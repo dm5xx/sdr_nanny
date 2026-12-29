@@ -55,7 +55,7 @@ never touched. Tried again right before installing (engine `-version`, window `-
 - Never more than one device transmits. Every change increments `Server.tail`, so a delayed unkey cannot cancel a new
   transmission.
 - FTDX10 (`rig/ftdx10.go`): before `TX1`, frequency and mode are read back and must equal the last `Follow` (up to 0.6 s
-  after a change of ours), else the press is refused with `Keyed(false)`. Split and clarifier are not checked. `TX0` is repeated while
+  after a change of ours), else the press is refused with `Keyed(false)`. So does split, VFO-B as the transmitting one or a TX clarifier (`rig/ftdx10tx.go`, `ST`, `FT`, `IF`; user decision 2026-12-29); a radio that does not tell may transmit, with a hint. `TX0` is repeated while
   `TX;` still answers 1; a radio that does not start within 1 s is given up.
   `settle` (150 ms) keeps `TX1`/`AC002` away from a new frequency and a new power away from `TX0`; keying has to stay well under 1 s (WSJT-X).
 - Rigs report `Keyed(false)` before `Changed`: the server drops dial changes while anything transmits, and a rig reports
@@ -65,6 +65,11 @@ never touched. Tried again right before installing (engine `-version`, window `-
   stay off because "USB SEND" may key on them; the Windows port is overlapped so that CW edges on it do not wait for a
   read. Before keying, frequency and mode are read back and must equal the last `Follow`; split, delta-TX and
   the SUB receiver forbid keying. Every unkey is read back; `owed` carries an unconfirmed one into the next session.
+- Icom over LAN (`rig/icomlan.go`, IC-7851 and IC-7800; protocol: kb `proto/icom-rsba1-lan.md`): `IcomLAN` is port and sound card in one.
+  `open` logs in and returns a `lanConn`, a `civPort`, so `Icom.session` is the same as on a serial port; `IcomLAN` itself is the `Mic`
+  and the recorder. Three UDP streams, each with one loop goroutine that owns the receive side (order, pings, audio clock); `lanStream.mu`
+  guards sequence numbers and kept packets, `lanConn.cmu` token and counters. A repeated packet never carries a PTT-on that a newer
+  PTT-off has overtaken. `Close` logs out, else the radio stays "in use". Always a receiver, too.
 - Direct receivers (`flex/direct.go`, `rig/scope.go`, `sound/in*.go`; only Icom): a `Source` without samples. Its `wb` stays
   idle; audio goes 48 kHz sound card -> `Source.RunAudio` -> `dsp.Receiver.Audio` (audio half of the receiver), the pan loop
   asks `Direct.Spectrum` (dBm). Silence is fed when the sound card is missing, because `Audio` is also the client's clock.
@@ -94,6 +99,9 @@ never touched. Tried again right before installing (engine `-version`, window `-
 - Controls (`flex/mapping.go`): what AetherSDR has a control for is worked only there (user decision 2026-12-26); the card in the window
   (`TRXCard`) has only what it lacks (Drive; audio level of FTDX10/Icom) and the table `TRX.mappings`. `Mapper` = true values and setters
   of a rig; a control nobody has is answered with its true state. `miclevel` is ignored with the PC microphone: AetherSDR levels that itself.
+- XIT (`TRX.offset`, all transmitters): only `Follow` gets the offset, the slice stays; a dial turned at the radio is taken back by it. Refused while the slice listens on the same radio's own receiver (one dial).
+- TX filter of the FTDX10: menu TX BPF SEL, the only menu item the program writes, only when the user moves the control and never while transmitting; five fixed pairs, one item each for SSB, AM and digital modes.
+- ALC gauge: meter `ALC` in percent of the deflection of the radio's own meter (`RM4`), for an `ALCMeter`.
 - TUNE and ATU (`flex/tune.go`): TUNE is an ordinary transmission (tone through the audio path, key in CW), 15 s, power restored only after
   `Keyed(false)`, and owed by the driver until the radio has it, over a lost link and the program end (`PowerAfter`, `rig.leave`). `atuOf` blocks every key until the driver
   reports `Keyed(false)`, which every `AntennaTuner(true)` must end in, also one taken back. VOX stays refused on purpose.
@@ -114,7 +122,7 @@ Automatic AGC threshold: `noise` in `dsp/receiver.go` tracks the lowest smoothed
 
 RX888 mk2 (USB, WinUSB or CyUSB3, firmware uploaded at every power-up), FTDX10 (USB: CAT on the Enhanced COM port,
 CW on the Standard COM port, USB audio), IC-7300 / IC-7110 / IC-7610 / IC-7760 / IC-7851 (USB: CI-V, CW on DTR/RTS of the same port, USB audio),
-IC-7800 (RS-232, no USB audio), every SDRplay RSP, one at a time, also on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time; its LNA states depend on the band: `lnaTable`),
+IC-7800 (RS-232, no USB audio), IC-7851 and IC-7800 also over LAN, every SDRplay RSP, one at a time, also on the FTDX10 RF tap (SDRplay API 3.15 loaded at run time; its LNA states depend on the band: `lnaTable`),
 Airspy HF+ / Discovery (USB, `airspyhf.dll` + libusb loaded at run time, `airspyhf/`), SunSDR2 PRO (LAN, without ExpertSDR). Windows only; Linux builds only for `-sim` and SunSDR (used by `test/`).
 
 ## Domain rules (user requirements, UEBERGABE.md §1)

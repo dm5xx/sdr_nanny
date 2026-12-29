@@ -129,7 +129,7 @@ func (s *Server) tellAntennas() {
 		p.report()
 	}
 	for _, l := range s.slices {
-		l.report("rxant", "ant_list", "txant", "tx_ant_list", "RF_frequency")
+		l.report("rxant", "ant_list", "txant", "tx_ant_list", "RF_frequency", "xit_on")
 	}
 }
 

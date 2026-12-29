@@ -60,5 +60,6 @@ func (t *TRX) control(pc bool, name string, v int) bool {
 }
 
 func (t *TRX) mappings() []MappingInfo {
-	return TransmitMappings(Offer{Rig: t.rig, Controls: slices.Collect(maps.Keys(t.controls(false))), Mic: t.mic != nil})
+	own := slices.ContainsFunc(t.s.sources, func(r *Source) bool { return r.trx == t })
+	return TransmitMappings(Offer{Own: own, Rig: t.rig, Controls: slices.Collect(maps.Keys(t.controls(false))), Mic: t.mic != nil})
 }

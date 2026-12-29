@@ -120,7 +120,18 @@ func (t *TRX) follow(l *slice) {
 		r.Listen(l.p, rit)
 		return
 	}
-	t.rig.Follow(l.p.Freq, l.p.Mode)
+	t.rig.Follow(l.p.Freq+t.offset(l), l.p.Mode)
+}
+
+// canXIT: a radio that also receives for the slice has only one dial, it would move along.
+func (l *slice) canXIT() bool { return l.trx != nil && l.src.trx != l.trx }
+
+// offset is how far beside l the radio stands: the XIT, if it transmits for l.
+func (t *TRX) offset(l *slice) float64 {
+	if l.xit && l.tx && l.trx == t && l.canXIT() {
+		return l.xitHz
+	}
+	return 0
 }
 
 // leader is the slice a transceiver follows: the transmit slice if it transmits
@@ -250,7 +261,7 @@ func (t *TRX) Changed(hz float64, mode string) {
 	if mode == "AM" && l.p.Mode == "SAM" {
 		mode = "SAM"
 	}
-	if !l.tune(hz) {
+	if !l.tune(hz - t.offset(l)) {
 		return // outside what the receiver covers
 	}
 	l.setMode(mode)
@@ -280,7 +291,7 @@ func (t *TRX) Keyed(on bool) {
 				s.air.stop(o)
 			}
 		}
-		s.air.start(t, l.p.Freq, l.p.Mode, l.p.Mark)
+		s.air.start(t, l.p.Freq+t.offset(l), l.p.Mode, l.p.Mark)
 	}
 	if !on {
 		// A press that crossed this report would transmit with nobody in charge.
@@ -304,7 +315,7 @@ func (t *TRX) Keyed(on bool) {
 func (s *Server) rejoin(t *TRX) {
 	for _, o := range s.trxs {
 		if l := s.leader(o); o != t && o.up && l != nil {
-			o.rig.Follow(l.p.Freq, l.p.Mode)
+			o.follow(l)
 		}
 	}
 }

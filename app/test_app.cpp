@@ -552,6 +552,10 @@ private slots:
                 b->click();
         QVERIFY(w.findChild<Toggle *>("ic7760-on")->isVisible() && w.findChild<Toggle *>("ic7110-on")->isVisible());
         shot(w, "makers");
+        int secrets = 0; // the network passwords of IC-7851 and IC-7800
+        for (auto e : w.findChildren<QLineEdit *>())
+            secrets += e->echoMode() == QLineEdit::Password;
+        QCOMPARE(secrets, 2);
         for (auto t : w.findChildren<Toggle *>())
             if (t->isVisible() && !t->isChecked())
                 t->click();

@@ -1,4 +1,6 @@
 fertig/
+/research.md
+/messdatei.md
 *.exe
 /sdr-nanny
 __pycache__/

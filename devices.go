@@ -104,7 +104,7 @@ func switches(values map[string]string, simulate bool) {
 		if values[g.Switch] != "" {
 			continue
 		}
-		on := g.Switch == "rx888" && simulate || g.Connection != "" && values[g.Connection] != ""
+		on := g.Switch == "rx888" && simulate || g.Connection != "" && (values[g.Connection] != "" || values[g.Connection+"-lan"] != "")
 		values[g.Switch] = strconv.FormatBool(on)
 	}
 }

@@ -17,6 +17,7 @@ const (
 	Serial             // a COM port of this computer
 	Output             // a playback device
 	Input              // a recording device
+	Secret             // a password
 )
 
 // Option is one entry of a Choice.
@@ -118,7 +119,15 @@ func Groups() []Group {
 		if m.HasUSBKey {
 			cw = append(cw, opts("DTR|DTR der CI-V-Schnittstelle", "RTS|RTS der CI-V-Schnittstelle")...)
 		}
-		g = append(g, Group{Title: m.Name, Maker: "Icom", Switch: k + "-on", Connection: k, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: []Field{
+		var lan []Field
+		if m.HasLAN() {
+			lan = []Field{
+				{Key: k + "-lan", Label: "Im Netzwerk: IP-Adresse", Help: "Statt der CI-V-Schnittstelle: Steuerung und Ton über das Netzwerkkabel. Schnittstelle, CI-V-Rate und beide Soundkarten gelten dann nicht."},
+				{Key: k + "-lan-user", Label: "Im Netzwerk: Benutzer", Help: "Wie im Gerät unter Network User eingetragen."},
+				{Key: k + "-lan-password", Label: "Im Netzwerk: Kennwort", Kind: Secret, Help: "Steht lesbar in der sdr-nanny.conf auf diesem Rechner."},
+			}
+		}
+		g = append(g, Group{Title: m.Name, Maker: "Icom", Switch: k + "-on", Connection: k, Note: "Noch nie an einem echten Gerät erprobt. " + txNote, Fields: append([]Field{
 			{Key: k, Label: "CI-V-Schnittstelle", Kind: Serial},
 			{Key: k + "-rate", Label: "CI-V-Rate", Kind: Choice, Options: opts("4800", "9600", "19200", "38400", "57600", "115200"), Help: "Wie im Gerätemenü."},
 			{Key: k + "-addr", Label: "CI-V-Adresse", Help: "Hexadezimal. Leer: die Adresse ab Werk."},
@@ -129,7 +138,7 @@ func Groups() []Group {
 			{Key: k + "-audio", Label: "Sende-Audio", Kind: Output, Help: "Für SSB und Digimodes: die Soundkarte, an der das Gerät hängt."},
 			{Key: k + "-audio-gain", Label: "Pegel des Sende-Audios", Unit: "dB"},
 			{Key: k + "-cw", Label: "CW-Tastung", Kind: Serial, Options: cw},
-		}})
+		}, lan...)})
 	}
 	return append(g, Group{Title: "Allgemein", Fields: []Field{
 		{Key: "name", Label: "Name des Radios", Help: "So heißt es in AetherSDR."},

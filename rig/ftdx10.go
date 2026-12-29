@@ -58,7 +58,11 @@ type FTDX10 struct {
 	out      output
 	noMeter  bool // it did not answer in the last transmission
 	noALC    int  // only Run: times in a row it did not tell its ALC
-	owed     bool // only Run: we keyed and the radio has not been seen on receive since
+	bpf      txBPF
+	aside    string         // why it would transmit beside its dial, for the user
+	noAside  bool           // it does not tell
+	mute     map[string]int // only Run: questions of aside in a row without an answer
+	owed     bool           // only Run: we keyed and the radio has not been seen on receive since
 
 	kmu  sync.Mutex
 	line keyLine
@@ -210,6 +214,12 @@ func (r *FTDX10) Hints() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := append([]string(nil), r.hints...)
+	if r.aside != "" {
+		h = append(h, r.aside)
+	}
+	if r.noAside {
+		h = append(h, "Das Gerät verrät nicht, ob SPLIT oder TX CLAR an ist – vor dem Senden selbst prüfen, dass beides aus ist")
+	}
 	if r.noMeter {
 		h = append(h, noMeterHint)
 	}
@@ -318,6 +328,7 @@ func (r *FTDX10) Run(stop <-chan struct{}) {
 		r.online, r.tx, r.key, r.wantHz, r.wantMode = false, false, false, 0, ""
 		r.watts, r.wantW, r.hints, r.atu, r.undone = 0, 0, nil, 0, false
 		r.reset()
+		r.bpf, r.aside, r.noAside, r.mute = txBPF{}, "", false, nil
 		r.mu.Unlock()
 		if was && r.Keyed != nil {
 			r.Keyed(false)
@@ -372,7 +383,7 @@ func ask(p io.ReadWriter, cmd string, answer bool) (string, error) {
 			if strings.HasPrefix(a, cmd) {
 				return a[len(cmd):], nil
 			}
-			if a == "?" && (strings.HasPrefix(cmd, "EX") || strings.HasPrefix(cmd, "RM") || slices.Contains(slices.Collect(maps.Values(yaesuControls)), cmd)) {
+			if a == "?" && (strings.HasPrefix(cmd, "EX") || strings.HasPrefix(cmd, "RM") || slices.Contains(asideAsks, cmd) || slices.Contains(slices.Collect(maps.Values(yaesuControls)), cmd)) {
 				return "", nil // no such menu item or control in this firmware
 			}
 		}
@@ -487,6 +498,11 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 	var moved, ended time.Time // the last frequency written, the last end of a transmission
 	r.noALC = 0
 	r.check(p)
+	for range 2 {
+		if err = r.lookAside(p); err != nil {
+			return err
+		}
+	}
 	var tuner time.Time // when the antenna tuner was started, zero if it is not working
 	misses := 0         // of the output meters
 	stopped := false    // it was told to stop, the server waits for the end
@@ -588,10 +604,18 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 				if err = r.tickControls(p); err != nil {
 					return err
 				}
+				if err = r.tickBPF(p); err != nil {
+					return err
+				}
+				if n%15 == 0 && r.isAside() { // corrected at the radio meanwhile?
+					if err = r.lookAside(p); err != nil {
+						return err
+					}
+				}
 			}
 			if atu == 1 && !key { // it transmits: only where the slice is
 				time.Sleep(time.Until(moved.Add(settle)))
-				ok, again, err := r.inPlace(p, hold, false)
+				ok, again, err := r.ready(p, hold, false)
 				if err != nil {
 					return err
 				}
@@ -616,7 +640,7 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 			}
 			if key {
 				time.Sleep(time.Until(moved.Add(settle)))
-				ok, again, err := r.inPlace(p, hold, true)
+				ok, again, err := r.ready(p, hold, true)
 				if err != nil {
 					return err
 				}
@@ -628,7 +652,9 @@ func (r *FTDX10) session(p io.ReadWriteCloser, stop <-chan struct{}) (err error)
 					keyedAt, done, misses = time.Now(), gen, 0
 				} else if !again {
 					done = gen
-					log.Printf("[ftdx10] Senden nicht möglich: Frequenz oder Betriebsart am Gerät anders als im Slice")
+					if !r.isAside() {
+						log.Printf("[ftdx10] Senden nicht möglich: Frequenz oder Betriebsart am Gerät anders als im Slice")
+					}
 					r.mu.Lock()
 					if r.keyGen == gen {
 						r.key = false

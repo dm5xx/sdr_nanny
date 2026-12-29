@@ -10,7 +10,8 @@ The user is new to Go: explain Go specifics briefly when they matter.
 1. `.claude/context/architecture.md` - data flow, runtime model, locks, hardware, domain rules. **Read first.**
 2. `.claude/context/code-index.md` - generated map of files, types and functions.
 3. `.claude/context/workflows.md` - build and test commands, gotchas.
-   Plans: `flex-proxy-plan.md` (real FlexRadio), `bridge-plan.md` (OpenWebRX port for the receiver in use, built).
+   Plans: `flex-proxy-plan.md` (real FlexRadio), `bridge-plan.md` (OpenWebRX port for the receiver in use, built),
+   FTDX10 gaps and proposals: `~/knowledge/proto/ftdx10-gaps.md` (private, not in this repository).
 4. `UEBERGABE.md` - German handover: user requirements, status, open points, protocol facts, reference repositories.
 
 Never read: `internal/xiph/` (vendored), `firmware/rx888.img`, `fertig/`, `web-tests/node_modules/`.
@@ -24,6 +25,9 @@ Never read: `internal/xiph/` (vendored), `firmware/rx888.img`, `fertig/`, `web-t
   devices unless the user explicitly wants it at that moment.
 - solsdr is GPL-2.0-only, this project GPL-3.0-or-later: take protocol facts only, never code.
 - The repository is public: no private data, addresses or call signs in commits.
+- Claims about foreign code (research notes, knowledge entries, plans): whole function, not a slice; comments and
+  message strings are not evidence; no guessed gaps; numbers only from complete lists; mark what was read or as
+  unverified. Tool: `~/knowledge/tools/pydump.py`; rules: `~/knowledge/practices/evidence-code-claims.md`.
 - No CI. Before delivery: `powershell -ExecutionPolicy Bypass -File test.ps1` (vet, tests, scripts in `test/`, UI).
 
 ## Keep in sync (always)
