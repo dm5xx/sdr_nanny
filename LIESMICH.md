@@ -1,5 +1,11 @@
 # SDR-Nanny – deine Funkgeräte als ein FlexRadio für AetherSDR
 
+**Einmal einrichten, immer benutzen.** Du richtest AetherSDR ein einziges Mal ein. Welchen Empfänger oder Transceiver du heute nutzen willst, schaltest du vorher in SDR-Nanny ein, dann funkst du los. Für AetherSDR bleibt es immer dasselbe FlexRadio:
+
+- **Kein Umlernen:** dasselbe Fenster, dieselben Knöpfe, dieselben Einstellungen, egal welches Gerät dranhängt.
+- **Keine Konfigurations-Hölle:** Ein neues Gerät stellst du einmal in SDR-Nanny ein, nicht in AetherSDR.
+- **Keine Sammlung von SDR-Programmen:** ein Programm zum Funken statt eines eigenen für jedes Gerät.
+
 Ein Programm, eine Einstellungsdatei, ein Radio: AetherSDR sieht ein FlexRadio namens „SDR-Nanny“. Dahinter stecken deine Geräte. Du wählst sie in AetherSDR als Antenne:
 
 | Gerät | in AetherSDR |
